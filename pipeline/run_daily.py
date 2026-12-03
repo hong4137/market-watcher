@@ -135,15 +135,27 @@ for sym, (path, name) in ysrc.items():
 # 재무부 금리 — 공식 CSV (당해년도 전체)
 try:
     yr = date.today().year
-    txt = get(f'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{yr}/all?type=daily_treasury_yield_curve&field_tdr_date_value={yr}&_format=csv')
+    # 오류 수정(2026-12-04): 재무부 사이트 개편으로 종전 주소(daily-treasury-rates.csv/{yr}/all)가 12/1부터 404 →
+    # 연도별 보관 파일로 교체, 실패하면 '이번 달' 파일로 보충. 열 이름('Date'·'2 Yr'·'10 Yr')과 값은 종전과 동일.
+    _TB = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates'
+    _tparts = []
+    for _tu in (f'{_TB}/daily-treasury-rate-archives/par-yield-curve-rates-{yr}.csv',
+                f'{_TB}/current-month/par-yield-curve/csv/current-month.csv'):
+        try:
+            _tt = get(_tu).lstrip('\ufeff')
+            if _tt.lstrip().lower().startswith('date'): _tparts.append(_tt)
+        except Exception as e_t:
+            note(f"재무부 원천 일부 실패({_tu.rsplit('/', 1)[-1]}): {e_t}")
+    if not _tparts: raise Exception('재무부 수익률 파일을 받지 못함(두 주소 모두 실패)')
     trows = load_csv(f'{D}/treasury.csv'); bymap = {r['Date']: r for r in trows}
-    for r in csv.DictReader(io.StringIO(txt)):
+    for r in (r_ for _tt in _tparts for r_ in csv.DictReader(io.StringIO(_tt))):
         try:
             m, dd, y = r['Date'].split('/'); iso = f'{y}-{int(m):02d}-{int(dd):02d}'
             y2, y10 = r.get('2 Yr'), r.get('10 Yr')
             if y2 and y10:
                 if iso in bymap: bymap[iso].update({'Y2': y2, 'Y10': y10})
-                else: trows.append({'Date': iso, 'Y2': y2, 'Y10': y10})
+                else:
+                    trows.append({'Date': iso, 'Y2': y2, 'Y10': y10}); bymap[iso] = trows[-1]
         except Exception: pass
     trows.sort(key=lambda r: r['Date'])
     save_csv(f'{D}/treasury.csv', trows, ['Date', 'Y2', 'Y10'])
