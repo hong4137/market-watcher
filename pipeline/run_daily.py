@@ -84,6 +84,7 @@ except Exception as e:
 # NDX 보조 원천(야후 ^NDX) — 정정 13호(2026-11-03): FRED가 아직 게시하지 않은 '확정 마감일'만 잠정 보충.
 # 실행 시각(ET) 당일은 장중 부분값이므로 제외. FRED 도착 시 위 upsert(overwrite=True)가 공식값으로 덮어씀.
 NDX_PROV = []
+NDX_LOW = {}  # 장중 저점(야후 일봉 저가) — 종가 기준 사건 정의가 못 잡는 '장중 급락 뒤 회복'을 기록만 한다(2026-12-05)
 try:
     _fl = max(r['Date'] for r in ndx_rows)
     _et_today = ET_TODAY
@@ -91,6 +92,10 @@ try:
     _yr = _yj['chart']['result'][0]
     _yp = [(datetime.utcfromtimestamp(t).strftime('%Y-%m-%d'), round(c, 2))
            for t, c in zip(_yr['timestamp'], _yr['indicators']['quote'][0]['close']) if c]
+    try:
+        NDX_LOW = {datetime.utcfromtimestamp(t).strftime('%Y-%m-%d'): lo_ for t, lo_ in zip(_yr['timestamp'], _yr['indicators']['quote'][0]['low']) if lo_}
+    except Exception:
+        NDX_LOW = {}
     _new = [(d0, c) for d0, c in _yp if _fl < d0 < _et_today]
     if _new:
         ndx_rows = upsert(f'{D}/ndx_daily.csv', 'Date', 'Close', _new); NDX_PROV = [d0 for d0, _ in _new]
@@ -311,6 +316,9 @@ dix_hist = [e_ for e_ in dix_hist if e_[0] <= today]
 ret1 = 100 * (ndx[today] / ndx[dates[i-1]] - 1)
 cum3 = 100 * (ndx[today] / ndx[dates[i-3]] - 1) if i >= 3 else 0.0
 event = abs(ret1) >= 2 or abs(cum3) >= 5
+lo_pct = round(100 * (NDX_LOW[today] / ndx[dates[i-1]] - 1), 2) if (today in NDX_LOW and i >= 1) else None
+dip_recovered = bool(lo_pct is not None and lo_pct <= -3 and ret1 > -2)  # 장중 −3% 이하였으나 종가는 사건 문턱 위 — 기록·표시만, 판정 아님
+if dip_recovered: note(f'장중 급락·종가 회복: 장중 저점 {lo_pct:+.2f}% → 종가 {ret1:+.2f}% (사건 아님, 기록만)')
 v = vix.get(today)
 vk = sorted(vix)
 
@@ -790,9 +798,58 @@ def lean_call(event, ret1, v, mc_pct, cyc_gap, ep_first, sent_p):
     return {'stance': 'NO_ASSET', 'label': '상승 사건 — 기울기 없음', 'grade': '', 'expect': '',
             'why': '사이클 게이지 결측 — 상승 사건의 기울기를 낼 수 없음.', 'plain': '상승 쪽 큰 변동인데 금리 사이클 계기가 비어 있어 기울기를 내지 못했습니다.'}
 
+# ==== 기울기 성적판 — 국면 단위 (2026-12-05 사용자 승인) ====
+# 같은 기울기의 사건이 20거래일 안에 이어지면 한 국면. 국면 성적 = 첫 사건의 22거래일 뒤 부호(lean_hit).
+# '실전' 국면 = 첫 사건이 당시 화면에 표시된 것(소급 표식 없음). 소급 국면은 따로 세고 실전 성적에 넣지 않는다.
+LEAN_EP_GAP = 20
+def lean_board(led_rows, nd_sorted):
+    pos = {d0: k for k, d0 in enumerate(nd_sorted)}
+    by = {}
+    for r_ in sorted((r_ for r_ in led_rows if r_.get('card') == 'AUTO' and r_.get('lean')), key=lambda r_: r_.get('date', '')):
+        p_ = r_['lean'].split('|')
+        if len(p_) < 3 or p_[2] not in ('+', '-'): continue
+        by.setdefault(p_[0], []).append((r_['date'], p_, r_.get('lean_hit') or ''))
+    board = {}
+    for st_, L_ in by.items():
+        eps = []
+        for d0, p_, h_ in L_:
+            if eps and d0 in pos and eps[-1]['last'] in pos and pos[d0] - pos[eps[-1]['last']] <= LEAN_EP_GAP:
+                eps[-1]['n'] += 1; eps[-1]['last'] = d0
+            else:
+                eps.append({'first': d0, 'last': d0, 'n': 1, 'retro': (len(p_) > 3 and p_[3] == '소급'), 'hit': h_})
+        real = [e_ for e_ in eps if not e_['retro']]; retro = [e_ for e_ in eps if e_['retro']]
+        board[st_] = {'grade': L_[-1][1][1], 'events': len(L_), 'episodes': len(eps),
+                      'real_eps': len(real), 'real_scored': sum(1 for e_ in real if e_['hit'] in ('Y', 'N')), 'real_hits': sum(1 for e_ in real if e_['hit'] == 'Y'),
+                      'retro_eps': len(retro), 'retro_scored': sum(1 for e_ in retro if e_['hit'] in ('Y', 'N')), 'retro_hits': sum(1 for e_ in retro if e_['hit'] == 'Y'),
+                      'eps': eps}
+    return board
+def lean_record(b_):
+    """화면 병기용 한 줄. 실전과 소급을 섞지 않는다."""
+    if not b_: return '실전 기록 없음(첫 사례)'
+    t_ = f"실전 {b_['real_eps']}국면 · 채점 {b_['real_scored']} · 적중 {b_['real_hits']}" if b_['real_eps'] else '실전 국면 없음'
+    if b_['retro_eps']: t_ += f" (별도: 소급 {b_['retro_eps']}국면 · 채점 {b_['retro_scored']} · 적중 {b_['retro_hits']})"
+    return t_
+def lean_exit(b_):
+    """관찰 등급 퇴출선(등록 2026-12-05): 실전 국면 채점 8개 중 적중 2개 이하, 또는 첫 5개 전패 → 헤드라인에서 내린다."""
+    return bool(b_) and ((b_['real_scored'] >= 5 and b_['real_hits'] == 0) or (b_['real_scored'] >= 8 and b_['real_hits'] <= 2))
+
 # 에피소드 첫날 = 직전 20거래일 안에 VIX≥28 종가가 없었던 날(49단계 병합 규칙). 종전 '전일 VIX<28' 정의는 같은 국면 안의 재돌파도 첫날로 셌음.
 ep_first = not any((vix.get(d0) or 0) >= 28 for d0 in dates[max(0, i-20):i])
 monthly = lean_call(event, ret1, v, mc_pct, cyc_gap, ep_first, sent_p)
+try:
+    _lb0 = lean_board(load_csv(f'{D}/forward_count_ledger.csv'), sorted(ndx))
+    if monthly.get('grade'):
+        _b0 = _lb0.get(monthly['stance'])
+        monthly['record'] = lean_record(_b0)
+        monthly['lean_rec'] = f"{monthly['stance']}|{monthly['grade']}|{monthly['expect']}"
+        if monthly['grade'] == 'OBS' and lean_exit(_b0):
+            note(f"기울기 강등: {monthly['stance']} — 실전 {_b0['real_scored']}국면 중 적중 {_b0['real_hits']}")
+            monthly['lean_rec'] += '|강등'   # 기록·채점은 계속(회복 여부를 보려고). 화면 헤드라인에서만 내린다
+            monthly = {**monthly, 'stance': 'NO_CALL', 'label': '판정 불가 — 참고 기울기만', 'grade': '', 'expect': '', 'demoted_from': monthly['stance'],
+                       'why': f"관찰 등급 '{monthly['label']}'은 실전 성적 미달로 헤드라인에서 내림(퇴출선: 8국면 중 적중 2 이하 또는 첫 5국면 전패 — 현재 {_b0['real_scored']}국면 중 {_b0['real_hits']}). 원문: " + monthly['why'],
+                       'plain': f"이 상황에 쓰던 참고 기울기('{monthly['label']}')는 실전에서 {_b0['real_scored']}번 중 {_b0['real_hits']}번만 맞아 화면 전망에서 내렸습니다. 기록과 채점은 계속합니다."}
+except Exception as e:
+    note(f'기울기 성적판 실패: {e}')
 
 # ==== 사건일 정직한 종합 (47단계: 검증 계기 → 3축 서술. 판정 아님·판독 보조) ====
 if event:
@@ -864,6 +921,7 @@ status = {
  'ndx': ndx[today], 'ret1_pct': round(ret1, 2), 'cum3_pct': round(cum3, 2),
  'event': event, 'vix': v, 'monthly': monthly, 'panels': panels, 'collect_log': log,
  'event_cards': [],
+ 'intraday_low_pct': lo_pct, 'dip_recovered': dip_recovered,
 }
 with open(f'{D}/status.json', 'w', encoding='utf-8') as f:
     json.dump(status, f, ensure_ascii=False, indent=1)
@@ -879,7 +937,7 @@ if not any(r['date'] == today for r in sc):
                'move_curve_pct': mc_pct,
                'wood': prox_wood if 'prox_wood' in dir() else '', 'fire': prox_fire if 'prox_fire' in dir() else '',
                'jpy5': jpy5, 'jcot_pct': jcot_pct,
-               'vxn': vxn_v, 'vxn_gap': vxn_gap, 't9': t9_v, 'vix_term': vterm_v, 'smh_ret': smh_ret})
+               'vxn': vxn_v, 'vxn_gap': vxn_gap, 't9': t9_v, 'vix_term': vterm_v, 'smh_ret': smh_ret, 'lo_pct': lo_pct})
     sc.sort(key=lambda r: r['date'])  # 정정 12호: 백필 행 날짜순
     save_csv(sc_path, sc, list(sc[-1].keys()))
 
@@ -1147,7 +1205,7 @@ if event:
         if not any(r.get('date') == today and r.get('card') == 'AUTO' for r in led):  # 오류 수정(2026-11-10): 같은 날짜의 CALL(세션 예측) 행이 AUTO 행 생성을 막던 충돌
             led.append({'date': today, 'event_ret': round(ret1, 2), 'domain': ('사각지대' if (v or 99) < 28 and ret1 < 0 else ('하락' if ret1 < 0 else '상승')),
                         'card': 'AUTO', 'reading': ' | '.join(cards), 'verdict': '태깅·만기 대기',
-                        'lean': f"{monthly.get('stance')}|{monthly.get('grade', '')}|{monthly.get('expect', '')}",
+                        'lean': monthly.get('lean_rec') or f"{monthly.get('stance')}|{monthly.get('grade', '')}|{monthly.get('expect', '')}",
                         'fwd22_due': add_trading_days(today, 22), 'fwd22_actual': '', 'pass': ''})
             save_csv(led_p, led, ['date', 'event_ret', 'domain', 'card', 'reading', 'verdict', 'fwd22_due', 'fwd22_actual', 'pass'])
         note('사전등록 카드 판독·대장 기입 완료')
@@ -1184,6 +1242,44 @@ try:
         if msg is None: msg = _lag
 except Exception as e:
     note(f'신선도 감시 실패: {e}')
+# ==== 원천 신선도 감시 (2026-12-05) — 재무부 주소 소멸(12/1~12/3)이 이틀 넘게 눈에 띄지 않았던 사고의 재발 방지 ====
+# 각 원천의 마지막 날짜가 시장 최신 거래일보다 '허용 거래일 수'를 넘겨 뒤처지면 지연으로 표시하고, 새로 지연된 원천은 1회 알린다.
+STALE = []
+try:
+    if BACKLOG == 0 and today == dates[-1]:
+        _SRC = [('VIX', 'vix.csv', 'Date', 0), ('SMH', 'smh_daily.csv', 'Date', 0), ('MOVE', 'move.csv', 'Date', 1), ('달러지수', 'dxy.csv', 'Date', 0),
+                ('유가', 'wti.csv', 'Date', 0), ('재무부 금리', 'treasury.csv', 'Date', 1), ('EPU', 'epu.csv', 'Date', 2), ('DIX', 'dix.csv', 'Date', 1),
+                ('풋콜 비율', 'equity_pc_bydate.csv', 'date', 1), ('공매도 비율', 'svr_megacap.csv', 'date', 1), ('COT', 'cot_tff_nq_lev.csv', 'report_date', 10),
+                ('10년물(FRED)', 'ext/y10_full.csv', 'Date', 2), ('기준금리(EFFR)', 'ext/effr.csv', 'Date', 3), ('VIX9D', 'ext/vix9d.csv', 'Date', 1),
+                ('VXN', 'ext/vxn.csv', 'Date', 1), ('기대인플레 5년', 'ext/bei5y.csv', 'Date', 2), ('하이일드 스프레드', 'ext/hy_oas.csv', 'Date', 3),
+                ('뉴스 감성', 'ext/sf_sentiment.csv', 'Date', 8)]
+        for _nm, _fp, _col, _allow in _SRC:
+            _rr = _load_csv_raw(f'{D}/{_fp}')
+            _last = max(((r_.get(_col) or '')[:10] for r_ in _rr), default='')
+            _lagd = sum(1 for d0 in dates if d0 > _last) if _last else 999
+            if _lagd > _allow: STALE.append({'name': _nm, 'last': _last, 'lag': _lagd, 'allow': _allow})
+        _hp = f'{D}/source_health.json'
+        try: _prev = set(json.load(open(_hp, encoding='utf-8')).get('stale', []))
+        except Exception: _prev = set()
+        _now = {x['name'] for x in STALE}
+        _newly = [x for x in STALE if x['name'] not in _prev]
+        with open(_hp, 'w', encoding='utf-8') as f:
+            json.dump({'date': today, 'stale': sorted(_now), 'detail': STALE}, f, ensure_ascii=False, indent=1)
+        if STALE: note('원천 지연: ' + ', '.join(f"{x['name']}(마지막 {x['last'][5:] or '없음'}, {x['lag']}거래일 뒤처짐)" for x in STALE))
+        if _newly:
+            _sm = '[원천 지연] ' + ', '.join(f"{x['name']} 마지막 {x['last'] or '없음'}" for x in _newly) + ' — 수집 주소·형식 변경 여부 확인'
+            msg = (msg + '\n' + _sm) if msg else _sm
+except Exception as e:
+    note(f'원천 신선도 감시 실패: {e}')
+# 최종 status 재기록: 대장 갱신(오늘 사건 행·채점)이 반영된 성적판과 원천 지연 목록을 싣는다
+try:
+    status['lean_board'] = lean_board(load_csv(f'{D}/forward_count_ledger.csv'), sorted(ndx))
+    status['stale_sources'] = STALE
+    status['collect_log'] = log
+    with open(f'{D}/status.json', 'w', encoding='utf-8') as f:
+        json.dump(status, f, ensure_ascii=False, indent=1)
+except Exception as e:
+    note(f'status 최종 재기록 실패: {e}')
 if msg and NTFY:
     try:
         req = urllib.request.Request(f'https://ntfy.sh/{NTFY}', data=msg.encode('utf-8'),

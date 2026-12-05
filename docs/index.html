@@ -329,7 +329,7 @@ function trCard(c){
 const trCardP=c=>plainify(trCard(c));
 
 fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
- document.getElementById('sub').textContent=`기준일 ${s.date} · 매 거래일 저녁(한국시간) 자동 갱신`;
+ document.getElementById('sub').textContent=`기준일 ${s.date} · 매 거래일 저녁(한국시간) 자동 갱신`+((s.stale_sources||[]).length?` · ⚠ 원천 지연: ${s.stale_sources.map(x=>x.name+'(마지막 '+(x.last||'없음').slice(5)+')').join(', ')}`:'')+(s.dip_recovered?` · 장중 ${s.intraday_low_pct}%까지 밀렸다가 회복`:'');
 
  // 경계 계기 수집 — 게이지별 [이름 = 값 : 이유] 카드
  const hotG=[],warnG=[],obsG=[];
@@ -367,6 +367,14 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
    <div style="text-align:center">${donut(S(s.vix),50,vixColor,'공포지수 VIX')}
    <div class="dim" style="font-size:.68em;margin-top:-4px">28 공포 · 35 폭풍</div></div></div>`;
 
+ const leanBoardHtml=(lb)=>{ if(!lb)return '';
+   const LM={BOUNCE:['공포 국면 하락 → 반등 우세','검증 등급'],BEAR_LEAN:['저공포 하락 + 채권 불안 → 약세 기울기','후보 등급'],
+     SAFE_LEAN:['저공포 하락 + 채권 평온 → 회복 기울기','관찰 등급'],FADE_LEAN:['금리 인상기 급등 → 되돌림 기울기','관찰 등급'],HOLD_LEAN:['인상 종료·인하기 급등 → 지속 기울기','관찰 등급']};
+   const rows=Object.keys(LM).filter(k=>lb[k]).map(k=>{ const b=lb[k], n=LM[k];
+     const real=b.real_eps?`실전 ${b.real_eps}국면 · 채점 ${b.real_scored} · 적중 ${b.real_hits}`:'실전 국면 없음';
+     const retro=b.retro_eps?` / 소급 ${b.retro_eps}국면 · 채점 ${b.retro_scored} · 적중 ${b.retro_hits}`:'';
+     return `<div class="grow"><div style="flex:1"><div class="gname">${n[0]}</div><div class="gread">${n[1]} · 사건 ${b.events}건을 ${b.episodes}국면으로 묶음</div></div><div style="font-size:.85em">${real}${retro}</div></div>`; }).join('');
+   return rows?`<details><summary>기울기 성적표 (국면 단위)</summary><div class="note" style="margin:6px 0">같은 기울기의 사건이 20거래일 안에 이어지면 한 국면으로 묶고, 국면의 첫 사건이 한 달 뒤 맞았는지로 셉니다. 소급은 당시 화면에 없던 기울기를 같은 규칙으로 계산한 것이라 실전 성적과 따로 적습니다. 관찰 등급은 실전 8국면 중 2번 이하로 맞거나 첫 5국면을 모두 빗나가면 화면에서 내립니다.</div>${rows}</details>`:''; };
  const m=s.monthly, mc={BOUNCE:'up',SAFE_LEAN:'up',HOLD_LEAN:'up',BEAR_LEAN:'down',FADE_LEAN:'warn',NO_CALL:'warn',NO_ASSET:'warn',NONE:'dim'}[m.stance]||'dim';
  const GK={VER:'검증 등급',CAND:'후보 등급',OBS:'관찰 등급'};
  const mWhy=m.plain||{BOUNCE:'공포지수 28 이상에서 나온 하락입니다. 과거 이런 때 한 달 뒤 84~94%가 반등했습니다'+(/첫날/.test(m.why||'')?' — 단 공포 국면 첫날은 68%라 서두르지 않습니다.':'.'),
@@ -376,9 +384,11 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
  const mLabel=m.grade?`${m.label} · ${GK[m.grade]||m.grade}`:{BOUNCE:'반등 우세',NO_CALL:'판정 불가 — 근거 규칙 없음',NO_ASSET:'상승 급변 — 전망 규칙 없음',NONE:'큰 변동 없음 — 전망할 것 없음'}[m.stance]||m.label;
  document.getElementById('monthly').innerHTML=
   `<h2>한 달 전망 — 기울기와 등급</h2><div class="${mc}" style="font-weight:700;font-size:1.05em">${mLabel}</div>
+   ${m.record?`<div class="note dim" style="margin-top:2px">이 기울기의 실전 성적(국면 단위, 오늘 사건 제외) — ${m.record}</div>`:''}
    <div class="note" style="margin-top:3px">${mWhy}</div>
    ${m.synth?`<div class="note" style="margin-top:6px;padding:8px;background:#161b22;border-radius:6px;border-left:3px solid #388bfd"><b>종합</b> (검증된 신호를 기계적으로 묶은 것 — 예측 아님): ${plainify(m.synth)}</div>`:''}
    <details><summary>연구 원문 (전문가용)</summary><div class="note">${m.why}${m.synth?'<br>'+m.synth:''}</div></details>
+   ${leanBoardHtml(s.lean_board)}
    <div class="note dim">※ 등급 읽는 법 — 검증: 과거 전수 검증을 통과한 규칙 / 후보: 미리 등록한 규칙이 실전 첫 시험을 통과 / 관찰: 참고용(틀릴 수 있음). 모든 기울기는 한 달 뒤 실제 결과로 자동 채점되어 아래 성적표에 쌓입니다.</div>`;
 
  if(s.event_cards && s.event_cards.length){
@@ -452,17 +462,6 @@ fetch('data/forward_count_ledger.csv?t='+Date.now()).then(r=>r.text()).then(t=>{
    const st=a.n===0?'<span class="dim">아직 해당 사례 없음</span>':`발생 ${a.n}번 · 채점 끝 ${a.done} · 맞힘 ${a.pass}`;
    return `<div class="grow"><div style="flex:1"><div class="gname">${m[0]}</div><div class="gread">${m[1]}</div></div><div style="font-size:.85em">${st}</div></div>`;
   }).join('');
-  // ── 기울기 성적표 (2026-11-26): 대장 lean·lean_hit 열 집계
-  const H=lines[0].split(','), iL=H.indexOf('lean'), iH=H.indexOf('lean_hit');
-  if(iL>=0){
-   const LM={BOUNCE:['공포 국면 하락 → 반등 우세','검증 등급'],BEAR_LEAN:['저공포 하락 + 채권 불안 → 약세 기울기','후보 등급'],
-     SAFE_LEAN:['저공포 하락 + 채권 평온 → 회복 기울기','관찰 등급'],FADE_LEAN:['금리 인상기 급등 → 되돌림 기울기','관찰 등급'],HOLD_LEAN:['인상 종료·인하기 급등 → 지속 기울기','관찰 등급']};
-   const la={};
-   rows.forEach(c=>{ const p=(c[iL]||'').split('|'); if(!LM[p[0]])return; const a=la[p[0]]||(la[p[0]]={n:0,done:0,hit:0,retro:0}); a.n++; if(p[3])a.retro++; if(c[iH]==='Y'){a.done++;a.hit++}else if(c[iH]==='N'){a.done++} });
-   const lh=Object.keys(LM).filter(k=>la[k]).map(k=>{ const a=la[k], m=LM[k];
-     return `<div class="grow"><div style="flex:1"><div class="gname">${m[0]}</div><div class="gread">${m[1]}${a.retro?` · 그중 ${a.retro}번은 당시 화면에 없던 기울기를 같은 규칙으로 소급 계산`:''}</div></div><div style="font-size:.85em">표시 ${a.n}번 · 채점 끝 ${a.done} · 맞힘 ${a.hit}</div></div>`; }).join('');
-   if(lh) document.getElementById('pBoardT').innerHTML+=`<div class="note" style="margin:12px 0 6px"><b>기울기 성적표</b> — 큰 변동이 난 날 화면이 말한 방향이 한 달 뒤 맞았는지</div>`+lh;
-  }
  }
 }).catch(()=>{});
 
