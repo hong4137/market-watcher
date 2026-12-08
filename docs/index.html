@@ -369,14 +369,30 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
 
  const leanBoardHtml=(lb)=>{ if(!lb)return '';
    const LM={BOUNCE:['공포 국면 하락 → 반등 우세','검증 등급'],BEAR_LEAN:['저공포 하락 + 채권 불안 → 약세 기울기','후보 등급'],
-     SAFE_LEAN:['저공포 하락 + 채권 평온 → 회복 기울기','관찰 등급'],FADE_LEAN:['금리 인상기 급등 → 되돌림 기울기','관찰 등급'],HOLD_LEAN:['인상 종료·인하기 급등 → 지속 기울기','관찰 등급']};
+     SAFE_LEAN:['저공포 하락 + 채권 평온 → 회복 기울기','관찰 등급'],FADE_LEAN:['금리 인상기 급등 → 되돌림 기울기','관찰 등급'],HOLD_LEAN:['인상 종료·인하기 급등 → 지속 기울기','관찰 등급'],
+     SYNTH_R2:['종합 기울기 — 살아 있는 기울기 중 가장 높은 등급의 방향','관찰 등급 · 적립 전용','방향 전환']};
    const rows=Object.keys(LM).filter(k=>lb[k]).map(k=>{ const b=lb[k], n=LM[k];
      const real=b.real_eps?`실전 ${b.real_eps}국면 · 채점 ${b.real_scored} · 적중 ${b.real_hits}`:'실전 국면 없음';
      const retro=b.retro_eps?` / 소급 ${b.retro_eps}국면 · 채점 ${b.retro_scored} · 적중 ${b.retro_hits}`:'';
-     return `<div class="grow"><div style="flex:1"><div class="gname">${n[0]}</div><div class="gread">${n[1]} · 사건 ${b.events}건을 ${b.episodes}국면으로 묶음</div></div><div style="font-size:.85em">${real}${retro}</div></div>`; }).join('');
-   return rows?`<details><summary>기울기 성적표 (국면 단위)</summary><div class="note" style="margin:6px 0">같은 기울기의 사건이 20거래일 안에 이어지면 한 국면으로 묶고, 국면의 첫 사건이 한 달 뒤 맞았는지로 셉니다. 소급은 당시 화면에 없던 기울기를 같은 규칙으로 계산한 것이라 실전 성적과 따로 적습니다. 관찰 등급은 실전 8국면 중 2번 이하로 맞거나 첫 5국면을 모두 빗나가면 화면에서 내립니다.</div>${rows}</details>`:''; };
+     return `<div class="grow"><div style="flex:1"><div class="gname">${n[0]}</div><div class="gread">${n[1]} · ${n[2]||'사건'} ${b.events}건을 ${b.episodes}국면으로 묶음</div></div><div style="font-size:.85em">${real}${retro}</div></div>`; }).join('');
+   return rows?`<details><summary>기울기 성적표 (국면 단위)</summary><div class="note" style="margin:6px 0">같은 기울기의 사건이 20거래일 안에 이어지면 한 국면으로 묶고, 국면의 첫 사건이 한 달 뒤 맞았는지로 셉니다. 소급은 당시 화면에 없던 기울기를 같은 규칙으로 계산한 것이라 실전 성적과 따로 적습니다. 관찰 등급은 실전 8국면 중 2번 이하로 맞거나 첫 5국면을 모두 빗나가면 화면에서 내립니다. 종합 기울기는 살아 있는 기울기 가운데 가장 높은 등급의 방향을 적어 두는 참고 기록으로, 화면 전망에는 쓰지 않고 방향이 바뀌는 날에만 한 줄씩 쌓습니다.</div>${rows}</details>`:''; };
  const m=s.monthly, mc={BOUNCE:'up',SAFE_LEAN:'up',HOLD_LEAN:'up',BEAR_LEAN:'down',FADE_LEAN:'warn',NO_CALL:'warn',NO_ASSET:'warn',NONE:'dim'}[m.stance]||'dim';
  const GK={VER:'검증 등급',CAND:'후보 등급',OBS:'관찰 등급'};
+ const leanStateHtml=(ls)=>{ if(!ls)return '';
+   const SK={BOUNCE:'반등 우세',BEAR_LEAN:'약세',SAFE_LEAN:'회복',FADE_LEAN:'되돌림',HOLD_LEAN:'지속'};
+   const md=(d)=>d.slice(5).replace('-','/');
+   const side=(sg)=>{ const by={}; (ls.in_force||[]).filter(x=>x.expect===sg).forEach(x=>{ const k=`${SK[x.stance]||x.stance}(${(GK[x.grade]||x.grade).replace(' 등급','')})`; (by[k]=by[k]||[]).push(md(x.date)); });
+     return Object.keys(by).map(k=>`${k} ${by[k].join('·')}`).join(', '); };
+   const up=side('+'), dn=side('-'), b=ls.base||{}, cls={'-만':'down','충돌':'warn'}[ls.state]||'dim';
+   const tip={'충돌':'엇갈릴 때는 평소와 비슷했고, 어느 쪽을 따라도 더 잘 맞지 않았습니다.',
+     '-만':'과거에 평소와 뚜렷이 달랐던 유일한 상태입니다. 다만 2022년에 몰려 있고, 이 상태에 들어선 첫날 기준으로는 절반이었습니다.',
+     '+만':'기울기가 없을 때와 같은 수준이라, 상승 쪽 기울기만으로 더 알 수 있는 것은 없었습니다.',
+     '침묵':'평소 흐름입니다.'}[ls.state]||'';
+   return `<div class="note" style="margin-top:6px;padding:8px;background:#161b22;border-radius:6px;border-left:3px solid #8b949e"><b>지금 살아 있는 기울기</b> — 상태: <span class="${cls}" style="font-weight:700">${ls.state_ko}</span>
+     <div style="margin-top:3px">${up?`상승 쪽: ${up}`:''}${up&&dn?'<br>':''}${dn?`하락 쪽: ${dn}`:''}${(!up&&!dn)?'최근 22거래일 안에 기울기를 낸 큰 변동이 없습니다.':''}</div>
+     <div style="margin-top:3px">과거 이 상태에서 한 달 뒤 오른 비율은 ${b.all}%였습니다(평소 ${b.norm}%, 이 상태에 들어선 첫날 기준 ${b.run}% · ${b.runs}국면). ${tip}</div>
+     ${(ls.next&&ls.next.state!==ls.state)?`<div class="dim" style="margin-top:3px">새 큰 변동이 없으면 ${md(ls.next.date)}부터 "${ls.next.state_ko}" 상태로 바뀝니다.</div>`:''}
+     <div class="dim" style="margin-top:3px">큰 변동에서 나온 기울기는 22거래일 동안 살아 있는 것으로 봅니다. 과거 수치는 2020년~2026년 6월 자료로 계산한 참고값이며 검증된 규칙이 아닙니다.</div></div>`; };
  const mWhy=m.plain||{BOUNCE:'공포지수 28 이상에서 나온 하락입니다. 과거 이런 때 한 달 뒤 84~94%가 반등했습니다'+(/첫날/.test(m.why||'')?' — 단 공포 국면 첫날은 68%라 서두르지 않습니다.':'.'),
    NO_CALL:'공포지수가 낮은 상태에서 나온 하락이라, 한 달 뒤를 말해 줄 검증된 규칙이 없습니다. 방향을 주장하지 않습니다.',
    NO_ASSET:'상승 쪽 큰 변동의 한 달 뒤를 맞힐 검증된 규칙은 아직 없습니다.',
@@ -386,6 +402,7 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
   `<h2>한 달 전망 — 기울기와 등급</h2><div class="${mc}" style="font-weight:700;font-size:1.05em">${mLabel}</div>
    ${m.record?`<div class="note dim" style="margin-top:2px">이 기울기의 실전 성적(국면 단위, 오늘 사건 제외) — ${m.record}</div>`:''}
    <div class="note" style="margin-top:3px">${mWhy}</div>
+   ${leanStateHtml(s.lean_state)}
    ${m.synth?`<div class="note" style="margin-top:6px;padding:8px;background:#161b22;border-radius:6px;border-left:3px solid #388bfd"><b>종합</b> (검증된 신호를 기계적으로 묶은 것 — 예측 아님): ${plainify(m.synth)}</div>`:''}
    <details><summary>연구 원문 (전문가용)</summary><div class="note">${m.why}${m.synth?'<br>'+m.synth:''}</div></details>
    ${leanBoardHtml(s.lean_board)}

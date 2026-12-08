@@ -805,7 +805,7 @@ LEAN_EP_GAP = 20
 def lean_board(led_rows, nd_sorted):
     pos = {d0: k for k, d0 in enumerate(nd_sorted)}
     by = {}
-    for r_ in sorted((r_ for r_ in led_rows if r_.get('card') == 'AUTO' and r_.get('lean')), key=lambda r_: r_.get('date', '')):
+    for r_ in sorted((r_ for r_ in led_rows if r_.get('card') in ('AUTO', 'SYNTH_R2') and r_.get('lean')), key=lambda r_: r_.get('date', '')):
         p_ = r_['lean'].split('|')
         if len(p_) < 3 or p_[2] not in ('+', '-'): continue
         by.setdefault(p_[0], []).append((r_['date'], p_, r_.get('lean_hit') or ''))
@@ -832,6 +832,40 @@ def lean_record(b_):
 def lean_exit(b_):
     """관찰 등급 퇴출선(등록 2026-12-05): 실전 국면 채점 8개 중 적중 2개 이하, 또는 첫 5개 전패 → 헤드라인에서 내린다."""
     return bool(b_) and ((b_['real_scored'] >= 5 and b_['real_hits'] == 0) or (b_['real_scored'] >= 8 and b_['real_hits'] <= 2))
+
+# ==== 발효 중인 기울기와 상태 (55단계·원장 #094, 2026-12-08 사용자 승인) ====
+# 사건의 기울기는 사건일 포함 22거래일 동안 '발효'로 본다. 날마다 발효 목록으로 상태를 4분류(침묵 / +만 / -만 / 충돌)해 화면에 한 줄로 보인다.
+# 과거 성적은 55단계 표본 내(2020-01~2026-06) 수치 — 검증이 아니라 참고값. 문턱·등급은 기존 그대로.
+# 종합 기울기(SYNTH_R2, 관찰 등급) = 발효 중 최고 등급(VER>CAND>OBS)의 방향, 같은 등급이 양쪽이면 최신. 헤드라인에 올리지 않고 대장에 적립만 한다.
+LEAN_LIVE = 22
+LEAN_GW = {'VER': 3, 'CAND': 2, 'OBS': 1}
+LEAN_STATE_KO = {'침묵': '살아 있는 기울기 없음', '+만': '상승 쪽만', '-만': '하락 쪽만', '충돌': '엇갈림'}
+LEAN_BASE = {'침묵': (74, 65, 17), '+만': (74, 68, 19), '-만': (26, 50, 12), '충돌': (58, 64, 14)}  # (모든 날 양수율, 상태 첫날 양수율, 국면 수) · 평소 66%
+def lean_state(led_rows, nd_sorted, asof_d):
+    pos = {d0: k for k, d0 in enumerate(nd_sorted)}; t_ = pos.get(asof_d)
+    fo = []
+    if t_ is not None:
+        for r_ in sorted((r_ for r_ in led_rows if r_.get('card') == 'AUTO' and r_.get('lean')), key=lambda r_: r_.get('date', '')):
+            p_ = r_['lean'].split('|'); j_ = pos.get(r_.get('date', ''))
+            if len(p_) < 3 or p_[2] not in ('+', '-') or j_ is None or not (0 <= t_ - j_ < LEAN_LIVE): continue
+            e_ = j_ + LEAN_LIVE - 1   # 발효 마지막 거래일의 위치
+            fo.append({'date': r_['date'], 'stance': p_[0], 'grade': p_[1], 'expect': p_[2],
+                       'until': nd_sorted[e_] if e_ < len(nd_sorted) else add_trading_days(nd_sorted[-1], e_ - (len(nd_sorted) - 1))})
+    def _judge(L_):
+        if not L_: return '침묵', ''
+        sg_ = {x['expect'] for x in L_}
+        top_ = max(LEAN_GW.get(x['grade'], 0) for x in L_)
+        return ('충돌' if len(sg_) == 2 else ('+만' if '+' in sg_ else '-만')), [x for x in L_ if LEAN_GW.get(x['grade'], 0) == top_][-1]['expect']
+    st_, r2_ = _judge(fo)
+    nxt = None
+    for k_ in range(1, LEAN_LIVE + 1):   # 새 사건이 없다고 가정할 때 상태가 처음 바뀌는 날
+        f_ = add_trading_days(asof_d, k_)
+        s2_, q2_ = _judge([x for x in fo if x['until'] >= f_])
+        if s2_ != st_:
+            nxt = {'date': f_, 'state': s2_, 'state_ko': LEAN_STATE_KO[s2_], 'r2': q2_}; break
+    b_ = LEAN_BASE[st_]
+    return {'asof': asof_d, 'state': st_, 'state_ko': LEAN_STATE_KO[st_], 'r2': r2_, 'in_force': fo,
+            'base': {'all': b_[0], 'run': b_[1], 'runs': b_[2], 'norm': 66}, 'next': nxt}
 
 # 에피소드 첫날 = 직전 20거래일 안에 VIX≥28 종가가 없었던 날(49단계 병합 규칙). 종전 '전일 VIX<28' 정의는 같은 국면 안의 재돌파도 첫날로 셌음.
 ep_first = not any((vix.get(d0) or 0) >= 28 for d0 in dates[max(0, i-20):i])
@@ -1271,10 +1305,36 @@ try:
             msg = (msg + '\n' + _sm) if msg else _sm
 except Exception as e:
     note(f'원천 신선도 감시 실패: {e}')
+# ==== 종합 기울기(SYNTH_R2) 적립 — 호출이 바뀌는 날에만 한 행 (2026-12-08 사용자 승인: 관찰 등급, 헤드라인 아님) ====
+try:
+    _lp = f'{D}/forward_count_ledger.csv'; _led = load_csv(_lp); _nds = sorted(ndx); _ch = False
+    def _synth_row(d0, st0, retro):
+        _fo = ' · '.join(f"{x['date'][5:]} {x['stance']}({x['grade']},{x['expect']})" for x in st0['in_force'])
+        return {'date': d0, 'event_ret': '', 'domain': '종합 기울기(등급 우선)', 'card': 'SYNTH_R2',
+                'reading': f"상태 {st0['state']} · 발효: {_fo}",
+                'verdict': '관찰 등급 · 적립 전용(헤드라인 아님) — 발효 중 최고 등급의 방향(55단계 R2, 원장 #094). 같은 호출이 이어지는 구간의 첫날만 기록'
+                           + (' · 소급(당시 미표시)' if retro else ''),
+                'fwd22_due': add_trading_days(d0, 22), 'fwd22_actual': '', 'pass': '', 'fwd10': '',
+                'lean': f"SYNTH_R2|OBS|{st0['r2']}" + ('|소급' if retro else ''), 'lean_hit': ''}
+    _have = {r_.get('date') for r_ in _led if r_.get('card') == 'SYNTH_R2'}
+    if not _have:   # 최초 1회: 홀드아웃 시작(2026-07-28)부터 직전 거래일까지의 구간 첫날을 '소급' 표식으로 채운다
+        _pv = ''
+        for d0 in [x for x in _nds if '2026-07-28' <= x < today]:
+            _s0 = lean_state(_led, _nds, d0)
+            if _s0['r2'] and _s0['r2'] != _pv:
+                _led.append(_synth_row(d0, _s0, True)); _ch = True; note(f"종합 기울기 소급 적립: {d0} {_s0['r2']} (상태 {_s0['state']})")
+            _pv = _s0['r2']
+    _st = lean_state(_led, _nds, today); _sp = lean_state(_led, _nds, dates[i-1]) if i > 0 else {'r2': ''}
+    if _st['r2'] and _st['r2'] != _sp['r2'] and today not in _have:
+        _led.append(_synth_row(today, _st, False)); _ch = True; note(f"종합 기울기 적립: {today} {_st['r2']} (상태 {_st['state']})")
+    if _ch: save_csv(_lp, _led, list(_led[0].keys()))
+except Exception as e:
+    note(f'종합 기울기 적립 실패: {e}')
 # 최종 status 재기록: 대장 갱신(오늘 사건 행·채점)이 반영된 성적판과 원천 지연 목록을 싣는다
 try:
     status['lean_board'] = lean_board(load_csv(f'{D}/forward_count_ledger.csv'), sorted(ndx))
     status['stale_sources'] = STALE
+    status['lean_state'] = lean_state(load_csv(f'{D}/forward_count_ledger.csv'), sorted(ndx), today)
     status['collect_log'] = log
     with open(f'{D}/status.json', 'w', encoding='utf-8') as f:
         json.dump(status, f, ensure_ascii=False, indent=1)
