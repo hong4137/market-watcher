@@ -1,5 +1,5 @@
 {
- "updated_utc": "2026-12-08T22:03:15.836461Z",
+ "updated_utc": "2026-12-08T22:16:51.852040Z",
  "date": "2026-12-07",
  "ndx": 26454.18,
  "ret1_pct": -1.64,
@@ -333,8 +333,8 @@
   "P/C +0 ~2026-12-07",
   "GDELT 톤 수집 실패(기존 파일 사용): HTTP Error 429: Too Many Requests",
   "MOVE×커브 게이지 ok ~2026-12-07 백분위 82",
-  "종합 기울기 소급 적립: 2026-09-21 - (상태 -만)",
-  "종합 기울기 소급 적립: 2026-11-05 + (상태 충돌)"
+  "대장 채점: 2026-09-21 fwd22 -2.16%",
+  "기울기 채점: 2026-09-21 SYNTH_R2 → Y"
  ],
  "event_cards": [],
  "intraday_low_pct": -2.06,
@@ -375,15 +375,15 @@
    "real_scored": 0,
    "real_hits": 0,
    "retro_eps": 2,
-   "retro_scored": 0,
-   "retro_hits": 0,
+   "retro_scored": 1,
+   "retro_hits": 1,
    "eps": [
     {
      "first": "2026-09-21",
      "last": "2026-09-21",
      "n": 1,
      "retro": true,
-     "hit": ""
+     "hit": "Y"
     },
     {
      "first": "2026-11-05",
