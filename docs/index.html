@@ -379,20 +379,31 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
  const m=s.monthly, mc={BOUNCE:'up',SAFE_LEAN:'up',HOLD_LEAN:'up',BEAR_LEAN:'down',FADE_LEAN:'warn',NO_CALL:'warn',NO_ASSET:'warn',NONE:'dim'}[m.stance]||'dim';
  const GK={VER:'검증 등급',CAND:'후보 등급',OBS:'관찰 등급'};
  const leanStateHtml=(ls)=>{ if(!ls)return '';
-   const SK={BOUNCE:'반등 우세',BEAR_LEAN:'약세',SAFE_LEAN:'회복',FADE_LEAN:'되돌림',HOLD_LEAN:'지속'};
-   const md=(d)=>d.slice(5).replace('-','/');
-   const side=(sg)=>{ const by={}; (ls.in_force||[]).filter(x=>x.expect===sg).forEach(x=>{ const k=`${SK[x.stance]||x.stance}(${(GK[x.grade]||x.grade).replace(' 등급','')})`; (by[k]=by[k]||[]).push(md(x.date)); });
-     return Object.keys(by).map(k=>`${k} ${by[k].join('·')}`).join(', '); };
-   const up=side('+'), dn=side('-'), b=ls.base||{}, cls={'-만':'down','충돌':'warn'}[ls.state]||'dim';
-   const tip={'충돌':'엇갈릴 때는 평소와 비슷했고, 어느 쪽을 따라도 더 잘 맞지 않았습니다.',
-     '-만':'과거에 평소와 뚜렷이 달랐던 유일한 상태입니다. 다만 2022년에 몰려 있고, 이 상태에 들어선 첫날 기준으로는 절반이었습니다.',
-     '+만':'기울기가 없을 때와 같은 수준이라, 상승 쪽 기울기만으로 더 알 수 있는 것은 없었습니다.',
-     '침묵':'평소 흐름입니다.'}[ls.state]||'';
-   return `<div class="note" style="margin-top:6px;padding:8px;background:#161b22;border-radius:6px;border-left:3px solid #8b949e"><b>지금 살아 있는 기울기</b> — 상태: <span class="${cls}" style="font-weight:700">${ls.state_ko}</span>
-     <div style="margin-top:3px">${up?`상승 쪽: ${up}`:''}${up&&dn?'<br>':''}${dn?`하락 쪽: ${dn}`:''}${(!up&&!dn)?'최근 22거래일 안에 기울기를 낸 큰 변동이 없습니다.':''}</div>
-     <div style="margin-top:3px">과거 이 상태에서 한 달 뒤 오른 비율은 ${b.all}%였습니다(평소 ${b.norm}%, 이 상태에 들어선 첫날 기준 ${b.run}% · ${b.runs}국면). ${tip}</div>
-     ${(ls.next&&ls.next.state!==ls.state)?`<div class="dim" style="margin-top:3px">새 큰 변동이 없으면 ${md(ls.next.date)}부터 "${ls.next.state_ko}" 상태로 바뀝니다.</div>`:''}
-     <div class="dim" style="margin-top:3px">큰 변동에서 나온 기울기는 22거래일 동안 살아 있는 것으로 봅니다. 과거 수치는 2020년~2026년 6월 자료로 계산한 참고값이며 검증된 규칙이 아닙니다.</div></div>`; };
+   const SK={BOUNCE:'공포가 클 때의 급락',BEAR_LEAN:'채권시장이 불안할 때의 하락',SAFE_LEAN:'채권시장이 평온할 때의 하락',FADE_LEAN:'금리 인상기의 급등',HOLD_LEAN:'금리 인하기의 급등'};
+   const md=(d)=>{ const q=d.slice(5).split('-'); return `${+q[0]}/${+q[1]}`; };
+   const ten=(p)=>`10번 중 ${Math.round(p/10)}번꼴(${p}%)`;
+   const pick=(sg)=>(ls.in_force||[]).filter(x=>x.expect===sg);
+   const kinds=(L)=>{ const by={}; L.forEach(x=>{ const k=SK[x.stance]||x.stance; by[k]=(by[k]||0)+1; }); return Object.keys(by).map(k=>`${k} ${by[k]}번`).join(', '); };
+   const up=pick('+'), dn=pick('-'), b=ls.base||{};
+   const HEAD={'충돌':'방향이 엇갈립니다','-만':'내릴 쪽 신호만 남아 있습니다','+만':'오를 쪽 신호만 남아 있습니다','침묵':'유효한 신호가 없습니다'};
+   const cls={'-만':'down','충돌':'warn'}[ls.state]||'dim';
+   const concl={'충돌':'평소보다 조금 낮은 정도라, 지금은 어느 쪽이라고 말하기 어렵습니다.',
+     '-만':'평소보다 뚜렷이 나빴던 상태입니다. 다만 대부분 2022년 한 해의 기록이라, 확정된 예측이 아니라 조심하라는 신호로 봅니다.',
+     '+만':'평소와 비슷합니다. 오를 쪽 신호만 있다고 평소보다 더 잘 오르지는 않았습니다.',
+     '침묵':'평소 흐름으로 봅니다.'}[ls.state]||'';
+   const nx=ls.next&&ls.next.state!==ls.state?ls.next:null;
+   const nxTxt=nx?(nx.state==='침묵'?`큰 변동이 더 없으면 ${md(nx.date)}부터는 유효한 신호가 모두 사라집니다.`
+     :`큰 변동이 더 없으면 ${md(nx.date)}부터는 ${nx.state==='-만'?'오를 쪽 신호의 유효 기간이 끝나 내릴 쪽 신호만':(nx.state==='+만'?'내릴 쪽 신호의 유효 기간이 끝나 오를 쪽 신호만':'양쪽 신호가 함께')} 남습니다.`
+       +(nx.base_all!=null?` 과거 그런 때는 한 달 뒤 오른 경우가 ${ten(nx.base_all)}이었습니다.${nx.state==='-만'?' 다만 대부분 2022년 한 해의 기록이라 조심하라는 신호 정도로 봅니다.':''}`:'')):'';
+   const GS={VER:'검증',CAND:'후보',OBS:'관찰'};
+   const detail=(ls.in_force||[]).map(x=>`${md(x.date)} ${SK[x.stance]||x.stance} → ${x.expect==='+'?'오를 쪽':'내릴 쪽'} (${GS[x.grade]||x.grade} 등급, ${md(x.until)}까지 유효)`).join('<br>');
+   return `<div class="note" style="margin-top:6px;padding:8px;background:#161b22;border-radius:6px;border-left:3px solid #8b949e"><b>최근 한 달 신호 종합</b> — <span class="${cls}" style="font-weight:700">${HEAD[ls.state]||ls.state_ko}</span>
+     <div style="margin-top:4px">${(up.length||dn.length)?`지난 한 달 동안 큰 변동이 있을 때마다 "한 달 뒤" 신호가 나왔고, 지금 ${up.length+dn.length}개가 유효합니다.`:'지난 한 달 동안 "한 달 뒤" 신호를 낸 큰 변동이 없었습니다.'}</div>
+     ${up.length?`<div style="margin-top:2px">· <span class="up">오를 쪽 ${up.length}번</span> — ${kinds(up)}</div>`:''}
+     ${dn.length?`<div style="margin-top:2px">· <span class="down">내릴 쪽 ${dn.length}번</span> — ${kinds(dn)}</div>`:''}
+     <div style="margin-top:4px">과거에 이런 때는 한 달 뒤 오른 경우가 ${ten(b.all)}이었습니다. 평소는 ${ten(b.norm)}입니다. ${concl}</div>
+     ${nxTxt?`<div style="margin-top:4px">${nxTxt}</div>`:''}
+     <details><summary>자세히 보기</summary><div class="note dim" style="margin-top:4px">${detail?detail+'<br>':''}큰 변동에서 나온 신호는 그날을 포함해 22거래일(약 한 달) 동안 유효한 것으로 봅니다. 같은 상태가 이어진 기간을 한 번으로 세면(첫날 기준) 한 달 뒤 오른 비율은 ${b.run}%입니다(${b.runs}번). 2020년~2026년 6월 기록으로 계산한 참고 수치이며 검증된 규칙이 아닙니다.</div></details></div>`; };
  const mWhy=m.plain||{BOUNCE:'공포지수 28 이상에서 나온 하락입니다. 과거 이런 때 한 달 뒤 84~94%가 반등했습니다'+(/첫날/.test(m.why||'')?' — 단 공포 국면 첫날은 68%라 서두르지 않습니다.':'.'),
    NO_CALL:'공포지수가 낮은 상태에서 나온 하락이라, 한 달 뒤를 말해 줄 검증된 규칙이 없습니다. 방향을 주장하지 않습니다.',
    NO_ASSET:'상승 쪽 큰 변동의 한 달 뒤를 맞힐 검증된 규칙은 아직 없습니다.',

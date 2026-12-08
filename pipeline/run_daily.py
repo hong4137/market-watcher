@@ -862,7 +862,7 @@ def lean_state(led_rows, nd_sorted, asof_d):
         f_ = add_trading_days(asof_d, k_)
         s2_, q2_ = _judge([x for x in fo if x['until'] >= f_])
         if s2_ != st_:
-            nxt = {'date': f_, 'state': s2_, 'state_ko': LEAN_STATE_KO[s2_], 'r2': q2_}; break
+            nxt = {'date': f_, 'state': s2_, 'state_ko': LEAN_STATE_KO[s2_], 'r2': q2_, 'base_all': LEAN_BASE[s2_][0]}; break
     b_ = LEAN_BASE[st_]
     return {'asof': asof_d, 'state': st_, 'state_ko': LEAN_STATE_KO[st_], 'r2': r2_, 'in_force': fo,
             'base': {'all': b_[0], 'run': b_[1], 'runs': b_[2], 'norm': 66}, 'next': nxt}
