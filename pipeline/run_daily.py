@@ -1305,6 +1305,27 @@ try:
             msg = (msg + '\n' + _sm) if msg else _sm
 except Exception as e:
     note(f'원천 신선도 감시 실패: {e}')
+# ==== 태깅 대기 알림 (2026-12-23 사용자 승인) — 사건 원인 칸이 세션이 열릴 때까지 비어 있던 공백(빗나감 장부 M-011·M-013)의 재발 방지 ====
+# 처리일보다 앞선 사건의 원인 칸이 아직 '태깅·만기 대기'면 처리일마다 1회 알린다(당일 사건은 [사건] 푸시가 이미 알린다). 판정·채점에는 관여하지 않는다.
+TAG_PENDING = []
+try:
+    TAG_PENDING = sorted(r_.get('date') or '' for r_ in load_csv(f'{D}/forward_count_ledger.csv')
+                         if r_.get('card') == 'AUTO' and (r_.get('verdict') or '').strip() == '태깅·만기 대기')
+    if BACKLOG == 0 and today == dates[-1]:
+        _old = [d0 for d0 in TAG_PENDING if d0 < today]
+        _tp = f'{D}/tag_pending.json'
+        try: _al = json.load(open(_tp, encoding='utf-8')).get('alerted', '')
+        except Exception: _al = ''
+        if _old and _al != today:
+            _wait = sum(1 for d0 in dates if d0 > _old[0])
+            _tm = (f"[태깅 대기] 원인 미기입 사건 {len(_old)}건: " + ', '.join(f"{int(d0[5:7])}/{int(d0[8:10])}" for d0 in _old)
+                   + f" — 가장 오래된 건 {_wait}거래일째. 세션을 열어 원인 조사 필요")
+            msg = (msg + '\n' + _tm) if msg else _tm
+            note(_tm); _al = today
+        with open(_tp, 'w', encoding='utf-8') as f:
+            json.dump({'date': today, 'pending': TAG_PENDING, 'alerted': _al}, f, ensure_ascii=False, indent=1)
+except Exception as e:
+    note(f'태깅 대기 감시 실패: {e}')
 # ==== 종합 기울기(SYNTH_R2) 적립 — 호출이 바뀌는 날에만 한 행 (2026-12-08 사용자 승인: 관찰 등급, 헤드라인 아님) ====
 try:
     _lp = f'{D}/forward_count_ledger.csv'; _led = load_csv(_lp); _nds = sorted(ndx); _ch = False
@@ -1334,6 +1355,7 @@ except Exception as e:
 try:
     status['lean_board'] = lean_board(load_csv(f'{D}/forward_count_ledger.csv'), sorted(ndx))
     status['stale_sources'] = STALE
+    status['tag_pending'] = TAG_PENDING
     status['lean_state'] = lean_state(load_csv(f'{D}/forward_count_ledger.csv'), sorted(ndx), today)
     status['collect_log'] = log
     with open(f'{D}/status.json', 'w', encoding='utf-8') as f:
