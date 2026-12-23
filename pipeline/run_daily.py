@@ -118,6 +118,8 @@ except Exception as e:
     vix_rows = load_csv(f'{D}/vix.csv'); note(f"VIX 실패: {e}")
 
 # 야후 계열 — SMH·MOVE·DXY·WTI (실패 시 결측 허용)
+YH_FILL_SYMS = {'SMH', '^MOVE', 'DX-Y.NYB'}   # 60분봉 보충 대상(WTI 제외)
+YH_FILLED = []
 def yahoo(sym, path, rng='6mo'):
     # 정정 14호(2026-11-11): 실행 당일(ET) 봉은 장중 부분값이므로 저장하지 않고, 지난 날짜는 확정 종가로 덮어쓴다.
     # (종전: 당일 봉을 overwrite 없이 저장 → 장중 실행 시점 값이 굳음. SMH 42일·MOVE 23일·DXY 35일·WTI 52일 불일치 실측)
@@ -126,6 +128,25 @@ def yahoo(sym, path, rng='6mo'):
     pairs = [(datetime.utcfromtimestamp(t).strftime('%Y-%m-%d'), round(c, 3))
              for t, c in zip(res['timestamp'], res['indicators']['quote'][0]['close']) if c]
     pairs = [(d0, c) for d0, c in pairs if d0 < ET_TODAY]
+    # 일봉 공백 보충(2026-12-24, 빗나감 장부 M-014): 야후 일봉이 하루치를 null로 줄 때 60분봉의 그날 마지막 값으로 임시 보충.
+    # 일봉이 나중에 채워지면 위 overwrite가 확정 종가로 덮어쓴다. 보충한 날은 YH_FILLED에 남겨 로그·상태·알림에 표시한다.
+    if sym in YH_FILL_SYMS:
+        _have = {d0 for d0, _ in pairs}
+        _etd = date.fromisoformat(ET_TODAY)
+        _need = [x.isoformat() for x in (_etd - timedelta(days=k_) for k_ in range(7, 0, -1)) if is_trading_day(x) and x.isoformat() not in _have]
+        if _need:
+            try:
+                _h = json.loads(get(f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.request.quote(sym)}?range=1mo&interval=60m'))['chart']['result'][0]
+                _off = _h['meta'].get('gmtoffset', 0) or 0; _lastc = {}
+                for t, c in zip(_h['timestamp'], _h['indicators']['quote'][0]['close']):
+                    if c: _lastc[datetime.utcfromtimestamp(t + _off).strftime('%Y-%m-%d')] = c   # 거래소 현지 날짜의 마지막 봉
+                _add = [(d0, round(_lastc[d0], 3)) for d0 in _need if d0 in _lastc]
+                if _add:
+                    pairs = sorted(pairs + _add)
+                    YH_FILLED.extend({'sym': sym, 'date': d0, 'val': c} for d0, c in _add)
+                    note(f"{sym} 일봉 공백 보충(60분봉 마지막 값, 잠정): " + ', '.join(f'{d0} {c}' for d0, c in _add))
+            except Exception as e:
+                note(f"{sym} 일봉 공백 보충 실패: {e}")
     return upsert(path, 'Date', 'Close', pairs, overwrite=True)
 
 ysrc = {'SMH': (f'{D}/smh_daily.csv', 'smh'), '^MOVE': (f'{D}/move.csv', 'move'),
@@ -377,6 +398,13 @@ def pchg_of(series, d0, n=1):
     k = ks.index(d0)
     return None if k < n else round(100 * (series[d0] / series[ks[k-n]] - 1), 2)
 
+def day_pchg(series, d0):
+    # 오류 수정(2026-12-24, 빗나감 장부 M-014): 처리일과 직전 거래일 값이 모두 있을 때만 당일 변화를 낸다.
+    # 원천 공백(야후 일봉 12/22 null) 때 전날 변화나 이틀치 변화가 당일 값으로 실리던 것을 막는다. 정상일 값은 pchg_of와 같다.
+    k = idx.get(d0)
+    if k is None or k < 1 or d0 not in series or dates[k-1] not in series: return None
+    return pchg_of(series, d0)
+
 # 개별 계기
 y2 = {d0: a for d0, (a, b) in tre.items()}; y10 = {d0: b for d0, (a, b) in tre.items()}
 t_last = sorted(tre)[-1] if tre else None
@@ -463,7 +491,7 @@ try:
         vterm_v = round(v / _v3v, 3) if _v3v else None
         vxn_gap = round(vxn_v - v, 2) if vxn_v is not None else None
     _sm = ys.get('smh', {}); _sk = sorted(_sm)
-    smh_ret = round(100 * (_sm[_sk[-1]] / _sm[_sk[-2]] - 1), 2) if len(_sk) > 1 else None
+    smh_ret = day_pchg(_sm, today)   # 오류 수정(2026-12-24): 파일의 마지막 두 행이 아니라 처리일 기준
 except Exception as e:
     note(f'추가 열 계산 실패: {e}')
 
@@ -478,8 +506,8 @@ y2c1 = chg_of(y2, today, 1)   # 오류 수정(2026-11-11): 당일 관측 없으�
 y2c5 = chg_of(y2, t_last, 5) if t_last else None
 y10c1 = chg_of(y10, today, 1)
 y10c5 = chg_of(y10, t_last, 5) if t_last else None
-dxc1 = pchg_of(ys['dxy'], sorted(ys['dxy'])[-1]) if ys.get('dxy') else None
-wtc1 = pchg_of(ys['wti'], sorted(ys['wti'])[-1]) if ys.get('wti') else None
+dxc1 = day_pchg(ys['dxy'], today) if ys.get('dxy') else None   # 오류 수정(2026-12-24): 처리일 값이 없으면 None
+wtc1 = day_pchg(ys['wti'], today) if ys.get('wti') else None
 drawdown = dd60(today)
 
 # L2′ 탐사 게이지: MOVE × 커브(10Y−3M) 결합 백분위 (2020~ 전 역사 순위 곱, in-sample 탐사 등급)
@@ -1305,6 +1333,21 @@ try:
             msg = (msg + '\n' + _sm) if msg else _sm
 except Exception as e:
     note(f'원천 신선도 감시 실패: {e}')
+# ==== 일봉 공백 보충 알림 (2026-12-24) — 새로 보충된 (계열, 날짜)만 1회 알린다. 보충이 이어지는 동안 재알림 없음 ====
+try:
+    if YH_FILLED and BACKLOG == 0:
+        _fp = f'{D}/source_fill.json'
+        try: _pf = json.load(open(_fp, encoding='utf-8')).get('filled', [])
+        except Exception: _pf = []
+        _seen = {(x.get('sym'), x.get('date')) for x in _pf}
+        _nf = [x for x in YH_FILLED if (x['sym'], x['date']) not in _seen]
+        if _nf:
+            _fm = '[원천 보충] 야후 일봉 공백 → 60분봉 마지막 값으로 임시 보충: ' + ', '.join(f"{x['sym']} {x['date'][5:]} {x['val']}" for x in _nf)
+            msg = (msg + '\n' + _fm) if msg else _fm
+            with open(_fp, 'w', encoding='utf-8') as f:
+                json.dump({'filled': _pf + [dict(x, noted=today) for x in _nf]}, f, ensure_ascii=False, indent=1)
+except Exception as e:
+    note(f'일봉 공백 보충 알림 실패: {e}')
 # ==== 태깅 대기 알림 (2026-12-23 사용자 승인) — 사건 원인 칸이 세션이 열릴 때까지 비어 있던 공백(빗나감 장부 M-011·M-013)의 재발 방지 ====
 # 처리일보다 앞선 사건의 원인 칸이 아직 '태깅·만기 대기'면 처리일마다 1회 알린다(당일 사건은 [사건] 푸시가 이미 알린다). 판정·채점에는 관여하지 않는다.
 TAG_PENDING = []
@@ -1356,6 +1399,7 @@ try:
     status['lean_board'] = lean_board(load_csv(f'{D}/forward_count_ledger.csv'), sorted(ndx))
     status['stale_sources'] = STALE
     status['tag_pending'] = TAG_PENDING
+    status['filled_sources'] = YH_FILLED
     status['lean_state'] = lean_state(load_csv(f'{D}/forward_count_ledger.csv'), sorted(ndx), today)
     status['collect_log'] = log
     with open(f'{D}/status.json', 'w', encoding='utf-8') as f:
