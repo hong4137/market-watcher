@@ -80,6 +80,7 @@
  <h2>최근 큰 변동의 한 달 성적표 (자동 채점)</h2>
  <table id="ledgerT"></table>
  <div class="note">급등·급락이 있던 날로부터 한 달(22거래일) 뒤 실제로 어떻게 됐는지 자동으로 채점합니다.</div>
+ <div id="ledgerPast"></div>
 <div class="card" id="pBoard" style="display:none"><h2>검증 중인 규칙 — 미리 적어 둔 규칙을 시장이 채점합니다</h2><div class="note" style="margin:-2px 0 8px">규칙을 먼저 적어 두고, 해당하는 날이 올 때마다 그 뒤 실제 결과로 자동 채점합니다. 합격선에 못 미치면 그 규칙은 버립니다.</div><div id="pBoardT"></div></div>
 </div>
 </div>
@@ -467,6 +468,32 @@ fetch('data/forward_count_ledger.csv?t='+Date.now()).then(r=>r.text()).then(t=>{
     const cls=!done?'dim':(parseFloat(f)>=0?'up':'down');
     return `<tr><td>${c[0]}</td><td class="${parseFloat(c[1])>=0?'up':'down'}">${parseFloat(c[1])>0?'+':''}${parseFloat(c[1]).toFixed(2)}%</td><td class="dim">${c[6]||''}</td><td class="${cls}">${done?(parseFloat(f)>0?'+':'')+f+'%':'채점 대기'}</td></tr>`;
   }).join('');
+ // ── 지난 채점 기록 (2026-12-25): 채점이 끝난 큰 변동일 전부 — 원장을 읽어 보여 주기만 한다. 날짜 단위(국면 묶기 없음)
+ const leanBy={}; rows.forEach(c=>{ if(c[3]==='AUTO'&&c[10]) leanBy[c[0]]=[c[10],c[11]||'']; });
+ const past=Object.values(byDate).filter(c=>(c[7]||'')!=='').sort((a,b)=>a[0]<b[0]?1:-1);
+ const pastEl=document.getElementById('ledgerPast');
+ if(pastEl&&past.length){
+  const T={real:{n:0,h:0},retro:{n:0,h:0},none:0};
+  const sgn=v=>(v>0?'+':'')+v.toFixed(2)+'%';
+  const body=past.map(c=>{
+    const L=leanBy[c[0]]||['','']; const lp=L[0].split('|'); const dir=lp[2]||''; const retro=lp.indexOf('소급')>=0; const hit=L[1];
+    const has=(dir==='+'||dir==='-')&&(hit==='Y'||hit==='N');
+    if(has){ const g=retro?T.retro:T.real; g.n++; if(hit==='Y')g.h++; } else T.none++;
+    const e=parseFloat(c[1]), f=parseFloat(c[7]);
+    const pred=has?`<span class="${dir==='+'?'up':'down'}">${dir==='+'?'오를 쪽':'내릴 쪽'}</span>${retro?' <span class="dim" style="font-size:.85em">소급</span>':''}`:'<span class="dim">예측 없음</span>';
+    const res=has?(hit==='Y'?'<span class="up">적중</span>':'<span class="down">빗나감</span>'):'<span class="dim">—</span>';
+    return `<tr><td>${c[0].slice(2)}</td><td class="${e>=0?'up':'down'}">${sgn(e)}</td><td>${pred}</td><td class="${f>=0?'up':'down'}">${sgn(f)}</td><td>${res}</td></tr>`;
+  }).join('');
+  const few=n=>n<10?' — 건수가 적어 아직 실력으로 보기 어렵습니다':'';
+  const realTxt=T.real.n?`${T.real.n}건 중 ${T.real.h}건 적중${few(T.real.n)}`:'아직 채점된 것이 없습니다';
+  const retroTxt=T.retro.n?`<br><b>나중에 계산해 채운 예측(소급)</b>: ${T.retro.n}건 중 ${T.retro.h}건 적중 — 당시 화면에 없던 것이라 실전 성적으로 치지 않습니다`:'';
+  const noneTxt=T.none?`<br>예측이 없던 날 ${T.none}건은 적중률에서 뺐습니다.`:'';
+  pastEl.innerHTML=`<details><summary>지난 채점 기록 — 채점이 끝난 ${past.length}건 열어 보기</summary>
+   <div class="note" style="margin:6px 0"><b>그날 화면에 실제로 떴던 예측</b>: ${realTxt}${retroTxt}${noneTxt}</div>
+   <div style="overflow-x:auto"><table><tr><th>큰 변동일</th><th>그날</th><th>그때 예측</th><th>한 달 뒤</th><th>결과</th></tr>${body}</table></div>
+   <div class="note">큰 변동이 있던 날마다 한 건으로 셉니다. '한 달 전망' 칸의 기울기 성적표는 한 달 안에 이어진 같은 방향 예측을 한 번(국면)으로 묶어 세므로 숫자가 더 작습니다. 날짜가 가까운 적중은 서로 독립이 아니라, 건수만큼의 근거가 쌓인 것은 아닙니다.</div>
+  </details>`;
+ }
  // ── 검증 진행판 (P 시리즈 현황)
  const PMETA={
   'P1_L2p':['주식은 평온한데 채권시장이 불안할 때 한 달 뒤가 약했나','15번 쌓이면 판정'],
