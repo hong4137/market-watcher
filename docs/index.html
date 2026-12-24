@@ -79,7 +79,7 @@
 <div class="card" id="ledgerPanel" style="display:none">
  <h2>최근 큰 변동의 한 달 성적표 (자동 채점)</h2>
  <table id="ledgerT"></table>
- <div class="note">급등·급락이 있던 날로부터 한 달(22거래일) 뒤 실제로 어떻게 됐는지 자동으로 채점합니다.</div>
+ <div class="note">급등·급락이 있던 날로부터 한 달(22거래일) 뒤 종가가 그날 종가보다 올랐는지 내렸는지로 자동 채점합니다. 위 표는 아직 채점을 기다리는 건이고, 채점이 끝나면 아래 '지난 채점 기록'으로 내려갑니다. 예측은 방향만 있고 가격 예상치는 없습니다. 채점 예정일은 미국 휴장일을 반영해 계산한 날짜라, 임시 휴장이 생기면 하루 밀릴 수 있습니다.</div>
  <div id="ledgerPast"></div>
 <div class="card" id="pBoard" style="display:none"><h2>검증 중인 규칙 — 미리 적어 둔 규칙을 시장이 채점합니다</h2><div class="note" style="margin:-2px 0 8px">규칙을 먼저 적어 두고, 해당하는 날이 올 때마다 그 뒤 실제 결과로 자동 채점합니다. 합격선에 못 미치면 그 규칙은 버립니다.</div><div id="pBoardT"></div></div>
 </div>
@@ -449,7 +449,8 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
 }).catch(e=>document.getElementById('err').textContent='데이터 로드 실패: '+e);
 
 // 대장 — 사건일별 1행으로 병합
-fetch('data/forward_count_ledger.csv?t='+Date.now()).then(r=>r.text()).then(t=>{
+Promise.all([fetch('data/forward_count_ledger.csv?t='+Date.now()).then(r=>r.text()),
+             fetch('data/ndx_daily.csv?t='+Date.now()).then(r=>r.text()).catch(()=>'')]).then(([t,ndxT])=>{
  const lines=t.replace(/^﻿/,'').trim().split(/\r?\n/);
  if(lines.length<2)return;
  const rows=lines.slice(1).map(l=>{
@@ -459,30 +460,47 @@ fetch('data/forward_count_ledger.csv?t='+Date.now()).then(r=>r.text()).then(t=>{
  });
  const byDate={};
  rows.forEach(c=>{ if(c[3]==='CALL'||(c[1]||'')==='')return; /* 사건 행만: 세션 예측·P8(2개월째 수익)·상시 카드 행 제외 */ if(!byDate[c[0]]) byDate[c[0]]=c; if(c[7]) byDate[c[0]][7]=c[7]; });
- const uniq=Object.values(byDate).sort((a,b)=>a[0]<b[0]?1:-1).slice(0,8);
+ // ── 한 달 성적표 (2026-12-25 개정): 위 표 = 채점 대기 전부, 아래 표 = 채점 끝난 것 전부. 원장·종가 파일을 읽어 보여 주기만 한다.
+ const ndxD=[], ndxClose={};
+ ndxT.replace(/^\uFEFF/,'').trim().split(/\r?\n/).slice(1).forEach(l=>{ const q=l.split(','); const v=parseFloat(q[1]); if(q[0]&&!isNaN(v)){ ndxD.push(q[0]); ndxClose[q[0]]=v; } });
+ const ndxIx={}; ndxD.forEach((d,i)=>ndxIx[d]=i);
+ // 미국 증시 휴장일 — pipeline/run_daily.py의 US_HOLIDAYS와 같은 목록(연 1회 함께 갱신). 아직 오지 않은 채점일 계산에만 쓴다.
+ const HOL=new Set(['2026-12-25','2027-01-01','2027-01-18','2027-02-15','2027-03-26','2027-05-31','2027-06-18','2027-07-05','2027-09-06','2027-11-25','2027-12-24']);
+ const nextTd=iso=>{ const x=new Date(iso+'T00:00:00Z'); for(;;){ x.setUTCDate(x.getUTCDate()+1); const w=x.getUTCDay(), k=x.toISOString().slice(0,10); if(w!==0&&w!==6&&!HOL.has(k)) return k; } };
+ // 사건일에서 22번째 거래일: 종가 파일에 있으면 그 날짜(실제), 아직 없으면 남은 거래일만큼 달력을 넘겨 계산(예정)
+ const day22=d=>{ const i=ndxIx[d]; if(i===undefined) return null; if(i+22<ndxD.length) return {date:ndxD[i+22],real:true};
+   let k=ndxD[ndxD.length-1]; for(let n=i+22-(ndxD.length-1); n>0; n--) k=nextTd(k); return {date:k,real:false}; };
+ const leanBy={}; rows.forEach(c=>{ if(c[3]==='AUTO'&&c[10]) leanBy[c[0]]=[c[10],c[11]||'']; });
+ const GR={VER:'검증 등급',CAND:'후보 등급',OBS:'관찰 등급'};
+ const sgn=v=>(v>0?'+':'')+v.toFixed(2)+'%';
+ const px=v=>v===undefined?'':v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const nw=t=>`<span style="white-space:nowrap">${t}</span>`;
+ const sub=t=>t?`<br><span class="dim" style="font-size:.86em">${t}</span>`:'';
+ const leanOf=d=>{ const L=leanBy[d]||['','']; const lp=L[0].split('|'); const dir=lp[2]||''; return {dir, has:dir==='+'||dir==='-', grade:GR[lp[1]]||'', retro:lp.indexOf('소급')>=0, hit:L[1]}; };
+ const predCell=(L,base,withRule)=>{ if(!L.has) return '<span class="dim">예측 없음</span>';
+   const rule=withRule&&base!==undefined?sub(nw(px(base)+' '+(L.dir==='+'?'위':'아래')+'로')+' '+nw('마치면 적중')):'';
+   return `<span class="${L.dir==='+'?'up':'down'}">${L.dir==='+'?'오를 쪽':'내릴 쪽'}</span>${sub(nw(L.grade)+(L.retro?' '+nw('· 소급'):''))}${rule}`; };
+ const dayCell=d=>`${nw(d.slice(2))}${sub(px(ndxClose[d]))}`;
+ const all=Object.values(byDate).sort((a,b)=>a[0]<b[0]?1:-1);
+ const pend=all.filter(c=>(c[7]||'')==='');
  document.getElementById('ledgerPanel').style.display='block';
  document.getElementById('ledgerT').innerHTML=
-  '<tr><th>큰 변동일</th><th>그날</th><th>한 달 뒤 채점일</th><th>실제 결과</th></tr>'
-  +uniq.map(c=>{
-    const f=c[7]||''; const done=f!=='';
-    const cls=!done?'dim':(parseFloat(f)>=0?'up':'down');
-    return `<tr><td>${c[0]}</td><td class="${parseFloat(c[1])>=0?'up':'down'}">${parseFloat(c[1])>0?'+':''}${parseFloat(c[1]).toFixed(2)}%</td><td class="dim">${c[6]||''}</td><td class="${cls}">${done?(parseFloat(f)>0?'+':'')+f+'%':'채점 대기'}</td></tr>`;
-  }).join('');
- // ── 지난 채점 기록 (2026-12-25): 채점이 끝난 큰 변동일 전부 — 원장을 읽어 보여 주기만 한다. 날짜 단위(국면 묶기 없음)
- const leanBy={}; rows.forEach(c=>{ if(c[3]==='AUTO'&&c[10]) leanBy[c[0]]=[c[10],c[11]||'']; });
- const past=Object.values(byDate).filter(c=>(c[7]||'')!=='').sort((a,b)=>a[0]<b[0]?1:-1);
+  '<tr><th style="text-align:left">큰 변동일<br><span style="font-size:.86em">그날 종가</span></th><th>그날</th><th>한 달 뒤 예측</th><th style="white-space:nowrap">채점 예정일</th></tr>'
+  +(pend.length?pend.map(c=>{
+    const e=parseFloat(c[1]); const L=leanOf(c[0]); const t=day22(c[0]);
+    return `<tr><td style="text-align:left">${dayCell(c[0])}</td><td class="${e>=0?'up':'down'}">${sgn(e)}</td><td>${predCell(L,ndxClose[c[0]],true)}</td><td class="dim" style="white-space:nowrap">${t?t.date.slice(2):(c[6]||'').slice(2)}${sub('채점 대기')}</td></tr>`;
+  }).join(''):'<tr><td colspan="4" class="dim" style="text-align:center">채점을 기다리는 건이 없습니다</td></tr>');
+ // ── 지난 채점 기록: 채점이 끝난 큰 변동일 전부, 날짜 단위(국면 묶기 없음)
+ const past=all.filter(c=>(c[7]||'')!=='');
  const pastEl=document.getElementById('ledgerPast');
  if(pastEl&&past.length){
   const T={real:{n:0,h:0},retro:{n:0,h:0},none:0};
-  const sgn=v=>(v>0?'+':'')+v.toFixed(2)+'%';
   const body=past.map(c=>{
-    const L=leanBy[c[0]]||['','']; const lp=L[0].split('|'); const dir=lp[2]||''; const retro=lp.indexOf('소급')>=0; const hit=L[1];
-    const has=(dir==='+'||dir==='-')&&(hit==='Y'||hit==='N');
-    if(has){ const g=retro?T.retro:T.real; g.n++; if(hit==='Y')g.h++; } else T.none++;
-    const e=parseFloat(c[1]), f=parseFloat(c[7]);
-    const pred=has?`<span class="${dir==='+'?'up':'down'}">${dir==='+'?'오를 쪽':'내릴 쪽'}</span>${retro?' <span class="dim" style="font-size:.85em">소급</span>':''}`:'<span class="dim">예측 없음</span>';
-    const res=has?(hit==='Y'?'<span class="up">적중</span>':'<span class="down">빗나감</span>'):'<span class="dim">—</span>';
-    return `<tr><td>${c[0].slice(2)}</td><td class="${e>=0?'up':'down'}">${sgn(e)}</td><td>${pred}</td><td class="${f>=0?'up':'down'}">${sgn(f)}</td><td>${res}</td></tr>`;
+    const L=leanOf(c[0]); const scored=L.has&&(L.hit==='Y'||L.hit==='N');
+    if(scored){ const g=L.retro?T.retro:T.real; g.n++; if(L.hit==='Y')g.h++; } else T.none++;
+    const e=parseFloat(c[1]), f=parseFloat(c[7]); const t=day22(c[0]);
+    const res=scored?(L.hit==='Y'?'<span class="up">적중</span>':'<span class="down">빗나감</span>'):'<span class="dim">—</span>';
+    return `<tr><td style="text-align:left">${dayCell(c[0])}</td><td class="${e>=0?'up':'down'}">${sgn(e)}</td><td>${predCell(L)}</td><td><span class="${f>=0?'up':'down'}">${sgn(f)}</span>${t&&t.real?sub(nw(t.date.slice(5))+' '+nw(px(ndxClose[t.date]))):''}</td><td style="white-space:nowrap">${res}</td></tr>`;
   }).join('');
   const few=n=>n<10?' — 건수가 적어 아직 실력으로 보기 어렵습니다':'';
   const realTxt=T.real.n?`${T.real.n}건 중 ${T.real.h}건 적중${few(T.real.n)}`:'아직 채점된 것이 없습니다';
@@ -490,8 +508,8 @@ fetch('data/forward_count_ledger.csv?t='+Date.now()).then(r=>r.text()).then(t=>{
   const noneTxt=T.none?`<br>예측이 없던 날 ${T.none}건은 적중률에서 뺐습니다.`:'';
   pastEl.innerHTML=`<details><summary>지난 채점 기록 — 채점이 끝난 ${past.length}건 열어 보기</summary>
    <div class="note" style="margin:6px 0"><b>그날 화면에 실제로 떴던 예측</b>: ${realTxt}${retroTxt}${noneTxt}</div>
-   <div style="overflow-x:auto"><table><tr><th>큰 변동일</th><th>그날</th><th>그때 예측</th><th>한 달 뒤</th><th>결과</th></tr>${body}</table></div>
-   <div class="note">큰 변동이 있던 날마다 한 건으로 셉니다. '한 달 전망' 칸의 기울기 성적표는 한 달 안에 이어진 같은 방향 예측을 한 번(국면)으로 묶어 세므로 숫자가 더 작습니다. 날짜가 가까운 적중은 서로 독립이 아니라, 건수만큼의 근거가 쌓인 것은 아닙니다.</div>
+   <div style="overflow-x:auto"><table><tr><th style="text-align:left">큰 변동일<br><span style="font-size:.86em">그날 종가</span></th><th>그날</th><th>그때 예측</th><th>한 달 뒤<br><span style="font-size:.86em">채점일 · 종가</span></th><th>결과</th></tr>${body}</table></div>
+   <div class="note">큰 변동이 있던 날마다 한 건으로 셉니다. '한 달 뒤'는 그날 종가에서 22번째 거래일 종가까지의 등락입니다. '한 달 전망' 칸의 기울기 성적표는 한 달 안에 이어진 같은 방향 예측을 한 번(국면)으로 묶어 세므로 숫자가 더 작습니다. 날짜가 가까운 적중은 서로 독립이 아니라, 건수만큼의 근거가 쌓인 것은 아닙니다.</div>
   </details>`;
  }
  // ── 검증 진행판 (P 시리즈 현황)
