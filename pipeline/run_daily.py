@@ -64,6 +64,37 @@ US_HOLIDAYS = {'2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-
                '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05',
                '2027-09-06', '2027-11-25', '2027-12-24'}
 def is_trading_day(t): return t.weekday() < 5 and t.isoformat() not in US_HOLIDAYS
+# ==== 원천 이중화 (2026-12-25 사용자 승인) — 본원천이 비면 제2 원천으로 채우고, 둘 다 있으면 서로 맞춰 본다 ====
+SRC_FILLED = []     # 제2 원천으로 임시 보충한 값 {'sym','date','val','src'}
+SRC_MISMATCH = []   # 본원천과 제2 원천이 허용치를 넘게 어긋난 값
+CNBC_SYM = {'SMH': 'SMH', '^MOVE': '.MOVE', 'DX-Y.NYB': '.DXY', 'CL=F': '@CL.1'}
+def _recent_days(n):
+    _e = date.fromisoformat(ET_TODAY)
+    return [x.isoformat() for x in (_e - timedelta(days=k_) for k_ in range(n, 0, -1)) if is_trading_day(x)]
+def fred_csv(sid, days=40):
+    """FRED 그래프 CSV(키 불필요, 공식). {날짜: 값} — 결측('.')은 건너뛴다."""
+    _s0 = (date.fromisoformat(ET_TODAY) - timedelta(days=days)).isoformat(); out = {}
+    for ln in get(f'https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={_s0}').splitlines()[1:]:
+        p_ = ln.split(',')
+        try: out[p_[0][:10]] = float(p_[1])
+        except Exception: pass
+    return out
+def cnbc_daily(csym, days=40):
+    """CNBC 시계열 일봉(키 불필요, 비공식 — 야후와 독립된 제2 원천). 거래일·실행일 이전 봉만. 석 달 대조 일치(2026-12-25 점검)."""
+    _e = date.fromisoformat(ET_TODAY); _a = (_e - timedelta(days=days)).strftime('%Y%m%d') + '000000'; _b = _e.strftime('%Y%m%d') + '000000'
+    j = json.loads(get(f'https://ts-api.cnbc.com/harmony/app/bars/{urllib.request.quote(csym)}/1D/{_a}/{_b}/unadjusted/EST5EDT.json'))
+    out = {}
+    for x in j['barData']['priceBars']:
+        t = x['tradeTime']; d0 = f'{t[:4]}-{t[4:6]}-{t[6:8]}'
+        if d0 < ET_TODAY and is_trading_day(date.fromisoformat(d0)) and x.get('close'): out[d0] = round(float(x['close']), 3)
+    return out
+def xcheck(name, prim, sec, tol, pn, sn, absolute=False):
+    """최근 10거래일 중 두 원천에 모두 있는 날을 비교. tol: 상대 오차(기본) 또는 절대 차이(absolute)."""
+    for d0 in _recent_days(14)[-10:]:
+        if d0 in prim and d0 in sec:
+            a, b = float(prim[d0]), float(sec[d0])
+            if (abs(a - b) if absolute else (abs(b / a - 1) if a else 0)) > tol:
+                SRC_MISMATCH.append({'name': name, 'date': d0, 'primary': a, 'secondary': b, 'p_src': pn, 's_src': sn})
 def add_trading_days(iso, n):
     t = date.fromisoformat(iso)
     while n > 0:
@@ -112,14 +143,26 @@ try:
         try:
             m, dd, y = d0.split('/'); pairs.append((f'{y}-{int(m):02d}-{int(dd):02d}', float(r.get('CLOSE') or list(r.values())[-1])))
         except Exception: pass
-    vix_rows = upsert(f'{D}/vix.csv', 'Date', 'Close', pairs[-60:])
+    # 오류 수정(2026-12-25, 빗나감 장부 M-015): 첫 값을 굳히지 않고 최근 60일을 덮어쓴다 — Cboe가 사후에 고친 값(11/27~12/2 4일)을 따라가지 못했음.
+    # 실행 당일(ET) 행은 장중 값일 수 있어 저장하지 않는다(정정 14호와 같은 원칙).
+    vix_rows = upsert(f'{D}/vix.csv', 'Date', 'Close', [(d0, c) for d0, c in pairs[-60:] if d0 < ET_TODAY], overwrite=True)
     note(f"VIX(Cboe) ok ~{pairs[-1][0]}")
 except Exception as e:
     vix_rows = load_csv(f'{D}/vix.csv'); note(f"VIX 실패: {e}")
+# VIX 제2 원천(2026-12-25): FRED VIXCLS — Cboe에 없는 최근 거래일을 채우고, 둘 다 있는 날은 교차 검증
+try:
+    _fv = fred_csv('VIXCLS'); _vh = {r['Date'] for r in vix_rows}
+    _add = [(d0, _fv[d0]) for d0 in _recent_days(10) if d0 not in _vh and d0 in _fv]
+    if _add:
+        vix_rows = upsert(f'{D}/vix.csv', 'Date', 'Close', _add)
+        SRC_FILLED.extend({'sym': 'VIX', 'date': d0, 'val': c, 'src': 'FRED'} for d0, c in _add)
+        note('VIX 공백 보충(FRED): ' + ', '.join(f'{d0} {c}' for d0, c in _add))
+    xcheck('VIX', {r['Date']: r['Close'] for r in vix_rows if r.get('Close') not in (None, '')}, _fv, 0.005, 'Cboe', 'FRED')
+except Exception as e:
+    note(f"VIX 제2 원천(FRED) 실패: {str(e)[:60]}")
 
 # 야후 계열 — SMH·MOVE·DXY·WTI (실패 시 결측 허용)
 YH_FILL_SYMS = {'SMH', '^MOVE', 'DX-Y.NYB'}   # 60분봉 보충 대상(WTI 제외)
-YH_FILLED = []
 def yahoo(sym, path, rng='6mo'):
     # 정정 14호(2026-11-11): 실행 당일(ET) 봉은 장중 부분값이므로 저장하지 않고, 지난 날짜는 확정 종가로 덮어쓴다.
     # (종전: 당일 봉을 overwrite 없이 저장 → 장중 실행 시점 값이 굳음. SMH 42일·MOVE 23일·DXY 35일·WTI 52일 불일치 실측)
@@ -128,25 +171,33 @@ def yahoo(sym, path, rng='6mo'):
     pairs = [(datetime.utcfromtimestamp(t).strftime('%Y-%m-%d'), round(c, 3))
              for t, c in zip(res['timestamp'], res['indicators']['quote'][0]['close']) if c]
     pairs = [(d0, c) for d0, c in pairs if d0 < ET_TODAY]
-    # 일봉 공백 보충(2026-12-24, 빗나감 장부 M-014): 야후 일봉이 하루치를 null로 줄 때 60분봉의 그날 마지막 값으로 임시 보충.
-    # 일봉이 나중에 채워지면 위 overwrite가 확정 종가로 덮어쓴다. 보충한 날은 YH_FILLED에 남겨 로그·상태·알림에 표시한다.
-    if sym in YH_FILL_SYMS:
-        _have = {d0 for d0, _ in pairs}
-        _etd = date.fromisoformat(ET_TODAY)
-        _need = [x.isoformat() for x in (_etd - timedelta(days=k_) for k_ in range(7, 0, -1)) if is_trading_day(x) and x.isoformat() not in _have]
-        if _need:
-            try:
-                _h = json.loads(get(f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.request.quote(sym)}?range=1mo&interval=60m'))['chart']['result'][0]
-                _off = _h['meta'].get('gmtoffset', 0) or 0; _lastc = {}
-                for t, c in zip(_h['timestamp'], _h['indicators']['quote'][0]['close']):
-                    if c: _lastc[datetime.utcfromtimestamp(t + _off).strftime('%Y-%m-%d')] = c   # 거래소 현지 날짜의 마지막 봉
-                _add = [(d0, round(_lastc[d0], 3)) for d0 in _need if d0 in _lastc]
-                if _add:
-                    pairs = sorted(pairs + _add)
-                    YH_FILLED.extend({'sym': sym, 'date': d0, 'val': c} for d0, c in _add)
-                    note(f"{sym} 일봉 공백 보충(60분봉 마지막 값, 잠정): " + ', '.join(f'{d0} {c}' for d0, c in _add))
-            except Exception as e:
-                note(f"{sym} 일봉 공백 보충 실패: {e}")
+    # 공백 보충 + 교차 검증 (2026-12-24 도입, 12-25 개정 — 빗나감 장부 M-014): 야후 일봉 → CNBC 일봉 → 야후 60분봉(최후 수단).
+    # 일봉이 나중에 채워지면 위 overwrite가 확정 종가로 덮어쓴다. 보충한 날은 SRC_FILLED에 남겨 로그·상태·알림에 표시한다.
+    _need = [d0 for d0 in _recent_days(7) if d0 not in {x for x, _ in pairs}]
+    _cn = {}
+    if sym in CNBC_SYM:
+        try: _cn = cnbc_daily(CNBC_SYM[sym])
+        except Exception as e: note(f"{sym} 제2 원천(CNBC) 실패: {str(e)[:60]}")
+    if _cn:
+        xcheck(sym, dict(pairs), _cn, 0.005, '야후', 'CNBC')
+        _add = [(d0, _cn[d0]) for d0 in _need if d0 in _cn]
+        if _add:
+            pairs = sorted(pairs + _add); _need = [d0 for d0 in _need if d0 not in _cn]
+            SRC_FILLED.extend({'sym': sym, 'date': d0, 'val': c, 'src': 'CNBC 일봉'} for d0, c in _add)
+            note(f"{sym} 일봉 공백 보충(CNBC 일봉): " + ', '.join(f'{d0} {c}' for d0, c in _add))
+    if _need and sym in YH_FILL_SYMS:
+        try:
+            _h = json.loads(get(f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.request.quote(sym)}?range=1mo&interval=60m'))['chart']['result'][0]
+            _off = _h['meta'].get('gmtoffset', 0) or 0; _lastc = {}
+            for t, c in zip(_h['timestamp'], _h['indicators']['quote'][0]['close']):
+                if c: _lastc[datetime.utcfromtimestamp(t + _off).strftime('%Y-%m-%d')] = c   # 거래소 현지 날짜의 마지막 봉
+            _add = [(d0, round(_lastc[d0], 3)) for d0 in _need if d0 in _lastc]
+            if _add:
+                pairs = sorted(pairs + _add)
+                SRC_FILLED.extend({'sym': sym, 'date': d0, 'val': c, 'src': '야후 60분봉(잠정)'} for d0, c in _add)
+                note(f"{sym} 일봉 공백 보충(야후 60분봉 마지막 값, 잠정): " + ', '.join(f'{d0} {c}' for d0, c in _add))
+        except Exception as e:
+            note(f"{sym} 일봉 공백 보충 실패: {e}")
     return upsert(path, 'Date', 'Close', pairs, overwrite=True)
 
 ysrc = {'SMH': (f'{D}/smh_daily.csv', 'smh'), '^MOVE': (f'{D}/move.csv', 'move'),
@@ -188,6 +239,19 @@ try:
     note(f"재무부 ok ~{trows[-1]['Date']}")
 except Exception as e:
     trows = load_csv(f'{D}/treasury.csv'); note(f"재무부 실패: {e}")
+# 재무부 금리 제2 원천(2026-12-25): FRED DGS2·DGS10 — 재무부에 없는 최근 거래일을 채우고(재무부가 뒤에 게시하면 그 값이 덮어씀), 둘 다 있는 날은 교차 검증
+try:
+    _f2 = fred_csv('DGS2'); _f10 = fred_csv('DGS10'); _th = {r['Date'] for r in trows}
+    _add = [d0 for d0 in _recent_days(10) if d0 not in _th and d0 in _f2 and d0 in _f10]
+    if _add:
+        trows.extend({'Date': d0, 'Y2': f'{_f2[d0]:.2f}', 'Y10': f'{_f10[d0]:.2f}'} for d0 in _add)
+        trows.sort(key=lambda r: r['Date']); save_csv(f'{D}/treasury.csv', trows, ['Date', 'Y2', 'Y10'])
+        SRC_FILLED.extend({'sym': '재무부 금리', 'date': d0, 'val': f'{_f2[d0]:.2f}/{_f10[d0]:.2f}', 'src': 'FRED'} for d0 in _add)
+        note('재무부 금리 공백 보충(FRED): ' + ', '.join(_add))
+    xcheck('2년 금리', {r['Date']: r['Y2'] for r in trows if r.get('Y2')}, _f2, 0.015, '재무부', 'FRED', absolute=True)
+    xcheck('10년 금리', {r['Date']: r['Y10'] for r in trows if r.get('Y10')}, _f10, 0.015, '재무부', 'FRED', absolute=True)
+except Exception as e:
+    note(f"재무부 금리 제2 원천(FRED) 실패: {str(e)[:60]}")
 
 # EPU — policyuncertainty.com 전 역사(1985~)
 try:
@@ -1333,21 +1397,27 @@ try:
             msg = (msg + '\n' + _sm) if msg else _sm
 except Exception as e:
     note(f'원천 신선도 감시 실패: {e}')
-# ==== 일봉 공백 보충 알림 (2026-12-24) — 새로 보충된 (계열, 날짜)만 1회 알린다. 보충이 이어지는 동안 재알림 없음 ====
+# ==== 원천 보충·불일치 알림 (2026-12-24 도입, 12-25 개정) — 새로 생긴 (계열, 날짜)만 1회 알린다 ====
 try:
-    if YH_FILLED and BACKLOG == 0:
+    if SRC_MISMATCH: note('원천 불일치: ' + ', '.join(f"{x['name']} {x['date'][5:]} {x['p_src']} {x['primary']} ≠ {x['s_src']} {x['secondary']}" for x in SRC_MISMATCH))
+    if (SRC_FILLED or SRC_MISMATCH) and BACKLOG == 0:
         _fp = f'{D}/source_fill.json'
-        try: _pf = json.load(open(_fp, encoding='utf-8')).get('filled', [])
-        except Exception: _pf = []
-        _seen = {(x.get('sym'), x.get('date')) for x in _pf}
-        _nf = [x for x in YH_FILLED if (x['sym'], x['date']) not in _seen]
+        try: _pj = json.load(open(_fp, encoding='utf-8'))
+        except Exception: _pj = {}
+        _pf = _pj.get('filled', []); _pm = _pj.get('mismatch', [])
+        _nf = [x for x in SRC_FILLED if (x['sym'], x['date']) not in {(y.get('sym'), y.get('date')) for y in _pf}]
+        _nm = [x for x in SRC_MISMATCH if (x['name'], x['date']) not in {(y.get('name'), y.get('date')) for y in _pm}]
         if _nf:
-            _fm = '[원천 보충] 야후 일봉 공백 → 60분봉 마지막 값으로 임시 보충: ' + ', '.join(f"{x['sym']} {x['date'][5:]} {x['val']}" for x in _nf)
+            _fm = '[원천 보충] 본원천 공백을 제2 원천으로 임시 보충: ' + ', '.join(f"{x['sym']} {x['date'][5:]} {x['val']}({x['src']})" for x in _nf)
             msg = (msg + '\n' + _fm) if msg else _fm
+        if _nm:
+            _mm = '[원천 불일치] ' + ', '.join(f"{x['name']} {x['date'][5:]} {x['p_src']} {x['primary']} ≠ {x['s_src']} {x['secondary']}" for x in _nm) + ' — 어느 쪽이 맞는지 확인 필요'
+            msg = (msg + '\n' + _mm) if msg else _mm
+        if _nf or _nm:
             with open(_fp, 'w', encoding='utf-8') as f:
-                json.dump({'filled': _pf + [dict(x, noted=today) for x in _nf]}, f, ensure_ascii=False, indent=1)
+                json.dump({'filled': _pf + [dict(x, noted=today) for x in _nf], 'mismatch': _pm + [dict(x, noted=today) for x in _nm]}, f, ensure_ascii=False, indent=1)
 except Exception as e:
-    note(f'일봉 공백 보충 알림 실패: {e}')
+    note(f'원천 보충·불일치 알림 실패: {e}')
 # ==== 태깅 대기 알림 (2026-12-23 사용자 승인) — 사건 원인 칸이 세션이 열릴 때까지 비어 있던 공백(빗나감 장부 M-011·M-013)의 재발 방지 ====
 # 처리일보다 앞선 사건의 원인 칸이 아직 '태깅·만기 대기'면 처리일마다 1회 알린다(당일 사건은 [사건] 푸시가 이미 알린다). 판정·채점에는 관여하지 않는다.
 TAG_PENDING = []
@@ -1399,7 +1469,8 @@ try:
     status['lean_board'] = lean_board(load_csv(f'{D}/forward_count_ledger.csv'), sorted(ndx))
     status['stale_sources'] = STALE
     status['tag_pending'] = TAG_PENDING
-    status['filled_sources'] = YH_FILLED
+    status['filled_sources'] = SRC_FILLED
+    status['source_mismatch'] = SRC_MISMATCH
     status['lean_state'] = lean_state(load_csv(f'{D}/forward_count_ledger.csv'), sorted(ndx), today)
     status['collect_log'] = log
     with open(f'{D}/status.json', 'w', encoding='utf-8') as f:
