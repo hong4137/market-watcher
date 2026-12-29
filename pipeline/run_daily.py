@@ -6,7 +6,7 @@ NDX 감시 파이프라인 v0.2 — 칸별 종합 상황판
 펼쳐놓고 사람이 종합 판단하는 상황판. 예측식이 있는 칸은 판정을, 없는 칸은 계기와
 공백 사실을 그대로 명시한다. 문턱·산식은 연구 폴더 확정 자산 그대로(수정 금지).
 """
-import csv, json, os, io, sys, urllib.request
+import csv, json, os, io, sys, time, urllib.request
 from datetime import datetime, date, timedelta
 
 D = 'docs/data'
@@ -353,12 +353,22 @@ gdelt7 = None
 try:
     _gp = f'{D}/ext45/gdelt_tone.csv'; _grows = load_csv(_gp)
     try:
-        _gj = json.loads(get('https://api.gdeltproject.org/api/v2/doc/doc?query=%22stock%20market%22&mode=timelinetone&timespan=30d&format=json'))
+        # 2026-12-29(M-017): 429(요청 과다) 거절이 잦아 간격을 두고 최대 3번 시도한다. 거절 안내문(JSON 아님)도 실패로 보고 다시 시도.
+        _gj = None; _gtry = 0; _gerr = None
+        for _gw in (0, 8, 20):
+            if _gw: time.sleep(_gw)
+            _gtry += 1
+            try:
+                _gj = json.loads(get('https://api.gdeltproject.org/api/v2/doc/doc?query=%22stock%20market%22&mode=timelinetone&timespan=30d&format=json'))
+                break
+            except Exception as _ge:
+                _gerr = _ge; _gj = None
+        if _gj is None: raise _gerr
         _pairs = [(x['date'][:4] + '-' + x['date'][4:6] + '-' + x['date'][6:8], round(float(x['value']), 3)) for x in _gj['timeline'][0]['data']]
         _pairs = [x for x in _pairs if x[0] < datetime.utcnow().strftime('%Y-%m-%d')]  # 진행 중인 날 제외(정정 14호 동형)
-        _grows = upsert(_gp, 'Date', 'Close', _pairs, overwrite=True); note(f"GDELT 톤 ok ~{_pairs[-1][0]}")
+        _grows = upsert(_gp, 'Date', 'Close', _pairs, overwrite=True); note(f"GDELT 톤 ok ~{_pairs[-1][0]}" + (f" ({_gtry}번째 시도)" if _gtry > 1 else ''))
     except Exception as e:
-        note(f"GDELT 톤 수집 실패(기존 파일 사용): {str(e)[:60]}")
+        note(f"GDELT 톤 수집 실패(기존 파일 사용, 3번 시도): {str(e)[:60]}")
     _gd = sorted((r['Date'], float(r['Close'])) for r in _grows if r.get('Close'))
     if len(_gd) >= 7: gdelt7 = round(sum(x[1] for x in _gd[-7:]) / 7, 2)
 except Exception as e:
@@ -1378,7 +1388,7 @@ try:
                 ('풋콜 비율', 'equity_pc_bydate.csv', 'date', 1), ('공매도 비율', 'svr_megacap.csv', 'date', 1), ('COT', 'cot_tff_nq_lev.csv', 'report_date', 10),
                 ('10년물(FRED)', 'ext/y10_full.csv', 'Date', 2), ('기준금리(EFFR)', 'ext/effr.csv', 'Date', 3), ('VIX9D', 'ext/vix9d.csv', 'Date', 1),
                 ('VXN', 'ext/vxn.csv', 'Date', 1), ('기대인플레 5년', 'ext/bei5y.csv', 'Date', 2), ('하이일드 스프레드', 'ext/hy_oas.csv', 'Date', 3),
-                ('뉴스 감성', 'ext/sf_sentiment.csv', 'Date', 8)]
+                ('뉴스 감성', 'ext/sf_sentiment.csv', 'Date', 8), ('뉴스 톤(GDELT)', 'ext45/gdelt_tone.csv', 'Date', 3)]
         for _nm, _fp, _col, _allow in _SRC:
             _rr = _load_csv_raw(f'{D}/{_fp}')
             _last = max(((r_.get(_col) or '')[:10] for r_ in _rr), default='')
