@@ -1,0 +1,12 @@
+{
+  "name": "SharkTalk 나스닥100 관측소",
+  "short_name": "NDX Watch",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ],
+  "theme_color": "#FFFFFF",
+  "background_color": "#FFFFFF",
+  "start_url": "./",
+  "display": "standalone"
+}

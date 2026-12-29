@@ -4,63 +4,88 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NDX Watch</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151411" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="st-v1.css">
 <style>
- :root{--bg:#0d1117;--card:#161b22;--line:#30363d;--txt:#e6edf3;--dim:#8b949e;
-       --up:#3fb950;--down:#f85149;--warn:#d29922}
- *{box-sizing:border-box}
- body{font-family:-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--txt);
-      margin:0;padding:14px;max-width:1400px;margin:auto;line-height:1.55}
+ /* SharkTalk 디자인 꾸러미 st-v1.1 적용(2026-12-28). 색·글꼴은 st-v1.css의 --st-* 쓰임 이름만 쓴다.
+    오름 = 빨강 ▲(.st-up), 내림 = 파랑 ▼(.st-down). 평온·주의·위험은 .st-ok/.st-warn/.st-danger이고 글자를 함께 쓴다. */
+ :root{--st-maxw:1400px}
+ @media(max-width:980px){:root{--st-maxw:680px}}
+ .st-hero>.st-wrap{padding-top:var(--st-sp-3);padding-bottom:var(--st-sp-3)}
+ .st-hero h1.st-kicker{font-size:var(--st-fs-sm);font-weight:var(--st-fw-label);letter-spacing:.5px;line-height:var(--st-lh-title);margin:0}
+ .st-hero .sub{font-size:var(--st-fs-xs);margin:0 0 var(--st-sp-1);line-height:1.5}
+ .st-hero .st-big{font-size:var(--st-fs-2xl);line-height:var(--st-lh-title);display:flex;flex-wrap:wrap;align-items:center;gap:var(--st-sp-1) var(--st-sp-3)}
+ @media(max-width:560px){.st-hero .st-big{font-size:var(--st-fs-xl)}.st-hero>.st-wrap{padding-top:var(--st-sp-2);padding-bottom:var(--st-sp-2)}.ndx-main{padding-top:0}.card.verdict{margin-top:var(--st-sp-2);padding:8px 14px}}
+ /* 위험(큰 변동 발생·폭풍)인 날은 첫 칸을 위험 색의 옅은 바탕 + 왼쪽 굵은 띠로 바꾸고 결론 글자도 위험 색으로 쓴다 */
+ .st-hero.ndx-danger{background:color-mix(in oklab,var(--st-danger) 16%,var(--st-bg));color:var(--st-text);box-shadow:inset 8px 0 0 var(--st-danger)}
+ .st-hero.ndx-danger::before{display:none}
+ .st-hero.ndx-danger .st-big>span:first-child{color:var(--st-danger)}
+ .ndx-chip{display:inline-flex;align-items:center;gap:6px;background:var(--st-bg);color:var(--st-text);font-size:var(--st-fs-sm);font-weight:var(--st-fw-label);letter-spacing:0;padding:3px 10px;border-radius:var(--st-r-pill);white-space:nowrap}
+ .ndx-main{padding-top:var(--st-sp-1);padding-bottom:var(--st-sp-8)}
+ .ndx-st{font-size:var(--st-fs-xs);font-weight:var(--st-fw-label);margin-left:4px}
  .topgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;align-items:stretch}
  #panels{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px;align-items:start}
  #panels .card{margin:0}
  .botgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
  .botgrid .card{margin:0}
- @media(max-width:980px){.topgrid,.botgrid{grid-template-columns:1fr}#panels{grid-template-columns:1fr}body{max-width:680px}}
- .gbar{position:relative;height:10px;border-radius:5px;margin:7px 0 16px;background:#21262d;overflow:visible}
+ @media(max-width:980px){.topgrid,.botgrid{grid-template-columns:1fr}#panels{grid-template-columns:1fr}}
+ .gbar{position:relative;height:10px;border-radius:5px;margin:8px 0 20px;background:var(--st-surface);overflow:visible}
  .gzone{position:absolute;top:0;height:100%;opacity:.42}
- .gz-ok{background:#2ea043}.gz-warn{background:#d29922}.gz-hot{background:#f85149}
- .gtick{position:absolute;top:-3px;width:2px;height:16px;background:#8b949e88}
- .gticklab{position:absolute;top:13px;font-size:.62em;color:var(--dim);transform:translateX(-50%);white-space:nowrap}
- .gmark{position:absolute;top:-4px;width:4px;height:18px;border-radius:2px;background:#e6edf3;box-shadow:0 0 5px #000}
- .gm-warn{background:#d29922}.gm-hot{background:#f85149}
- .grangelab{position:absolute;top:13px;font-size:.62em;color:#484f58}
- .gdetail{font-size:.72em;color:var(--dim);line-height:1.65;margin:2px 0 4px}
- .gnow{font-size:.8em;color:#c9d1d9;line-height:1.6;margin:-6px 0 2px}
+ .gz-ok{background:var(--st-ok)}.gz-warn{background:var(--st-warn)}.gz-hot{background:var(--st-danger)}
+ .gtick{position:absolute;top:-3px;width:2px;height:16px;background:var(--st-text-muted);opacity:.55}
+ .gticklab{position:absolute;top:13px;font-size:.625rem;line-height:1.4;color:var(--st-text-muted);transform:translateX(-50%);white-space:nowrap}
+ .gmark{position:absolute;top:-4px;width:4px;height:18px;border-radius:2px;background:var(--st-text);box-shadow:0 0 0 2px var(--st-bg)}
+ .gm-warn{background:var(--st-warn)}.gm-hot{background:var(--st-danger)}
+ .grangelab{position:absolute;top:13px;font-size:.625rem;line-height:1.4;color:var(--st-text-muted);opacity:.7}
+ .gdetail{font-size:var(--st-fs-xs);color:var(--st-text-muted);line-height:1.6;margin:2px 0 4px}
+ .gnow{font-size:.8125rem;color:var(--st-text);line-height:1.6;margin:-4px 0 2px}
+ .gnow.st-warn{color:var(--st-warn)}.gnow.st-danger{color:var(--st-danger)}
  .donut{transform:rotate(-90deg)}
- h1{font-size:1.1em;margin:0 0 2px;letter-spacing:.5px}
- .sub{font-size:.75em;color:var(--dim);margin-bottom:12px}
- .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:10px 0}
- .verdict{text-align:center;padding:18px 16px}
- .vbig{font-size:1.35em;font-weight:700;margin-bottom:6px}
- .vsub{font-size:.85em;color:var(--dim);max-width:540px;margin:auto;line-height:1.7}
- .price{font-size:2em;font-weight:700;letter-spacing:-1px}
- .up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}.dim{color:var(--dim)}
+ .card{background:var(--st-bg);border:1px solid var(--st-line);border-radius:var(--st-r-lg);padding:14px 16px;margin:12px 0}
+ .verdict{text-align:center;padding:12px 16px}
+ .vsub{font-size:.85rem;color:var(--st-text-muted);max-width:540px;margin:auto;line-height:1.7}
+ .price{font-size:var(--st-fs-2xl);font-weight:var(--st-fw-brand);letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:var(--st-lh-title)}
+ .dim{color:var(--st-text-muted)}
  .prow{display:flex;justify-content:space-between;align-items:flex-end}
- h2{font-size:.8em;color:var(--dim);text-transform:uppercase;letter-spacing:1px;margin:0 0 6px;font-weight:600}
- .grow{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #21262d;gap:10px}
+ .card h2{font-size:var(--st-fs-xs);color:var(--st-text-muted);letter-spacing:.04em;margin:0 0 6px;font-weight:var(--st-fw-label);line-height:var(--st-lh-title)}
+ .grow{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--st-line);gap:10px;line-height:1.5}
  .grow:last-child{border-bottom:0}
- .gname{font-size:.92em;font-weight:600}
- .gread{font-size:.75em;color:var(--dim);margin-top:2px}
- .gval{font-size:1.05em;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+ .gname{font-size:var(--st-fs-sm);font-weight:var(--st-fw-label)}
+ .gread{font-size:var(--st-fs-xs);color:var(--st-text-muted);margin-top:2px}
+ .gval{font-size:var(--st-fs-md);font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:7px;vertical-align:1px}
- .d-ok{background:#2ea043}.d-warn{background:#d29922}.d-hot{background:#f85149}.d-na{background:#484f58}
- table{width:100%;border-collapse:collapse;font-size:.83em;font-variant-numeric:tabular-nums}
- th{color:var(--dim);font-weight:500}
- td,th{padding:6px 4px;border-bottom:1px solid #21262d;text-align:right}
- td:first-child,th:first-child{text-align:left}
- details summary{cursor:pointer;font-size:.8em;color:#58a6ff;padding:5px 0}
- .note{font-size:.78em;color:var(--dim);line-height:1.75;margin-top:6px}
- .note b{color:#c9d1d9}
- .tag{display:inline-block;font-size:.68em;padding:1px 8px;border-radius:9px}
- .t-hot{background:#f8514922;color:#f85149}
- #err{color:var(--down);font-size:.85em}
- .legend{font-size:.72em;color:var(--dim);margin:4px 0 0;text-align:right}
+ .d-ok{background:var(--st-ok)}.d-warn{background:var(--st-warn)}.d-hot{background:var(--st-danger)}.d-na{background:var(--st-text-muted);opacity:.45}
+ .card table{width:100%;border-collapse:collapse;font-size:.8125rem;font-variant-numeric:tabular-nums;line-height:1.5}
+ .card th{color:var(--st-text-muted);font-weight:var(--st-fw-label);font-size:var(--st-fs-xs)}
+ .card td,.card th{padding:6px 4px;border-bottom:1px solid var(--st-line);text-align:right}
+ .card td:first-child,.card th:first-child{text-align:left}
+ .card details summary{cursor:pointer;font-size:.8125rem;color:var(--st-accent);padding:5px 0}
+ .note{font-size:var(--st-fs-xs);color:var(--st-text-muted);line-height:1.75;margin-top:6px}
+ .note b{color:var(--st-text)}
+ .tag{display:inline-block;font-size:.6875rem;font-weight:var(--st-fw-label);line-height:1.5;padding:1px 8px;border-radius:var(--st-r-pill)}
+ .t-hot{background:color-mix(in oklab,var(--st-danger) 16%,transparent);color:var(--st-danger)}
+ #err{color:var(--st-danger);font-size:var(--st-fs-sm)}
+ .legend{font-size:var(--st-fs-xs);color:var(--st-text-muted);margin:4px 0 0;text-align:right}
 </style>
 </head>
-<body>
-
-<h1>NDX WATCH — 나스닥100 관측소</h1>
+<body class="st-body">
+<header class="st-head">
+  <div class="st-wrap">
+    <a class="st-brand" href="https://sharktalk.co.kr/"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="28" height="28" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#51B4F8"/><path d="M84 74 C74 52 60 32 36 12 C41 34 39 54 22 74 C30 68 38 68 46 74 C54 80 62 80 70 74 C76 70 80 70 84 74 Z" fill="#11242D" stroke="#11242D" stroke-width="4" stroke-linejoin="round"/></svg>SharkTalk</a>
+    <span class="st-service">나스닥100 관측소 (NDX Watch)</span>
+  </div>
+</header>
+<section class="st-hero"><div class="st-wrap">
+<h1 class="st-kicker">NDX WATCH — 나스닥100 관측소</h1>
 <div class="sub" id="sub">불러오는 중…</div>
+<div class="st-big" id="verdictBig"></div>
+</div></section>
+<main class="st-wrap st-bg-scan ndx-main">
 <div id="err"></div>
 
 <div class="card verdict" id="verdict"></div>
@@ -69,7 +94,7 @@
 <div class="card" id="monthly" style="margin:0"></div>
 <div class="card" id="cardsPanelSlot" style="margin:0;display:none"></div>
 </div>
-<div class="card" id="cardsPanel" style="display:none;border-color:#d29922">
+<div class="card" id="cardsPanel" style="display:none;border-color:var(--st-warn)">
  <h2>큰 변동 발생 — 상황별 판독</h2>
  <div class="note" style="margin-bottom:8px">아래는 "이 급변의 원인이 무엇이냐"에 따라 갈리는 판독입니다.
  뉴스에서 원인을 확인한 뒤 해당 줄만 읽으면 됩니다.</div>
@@ -103,6 +128,7 @@
  <b>참고 수준으로만.</b> 여기의 규칙들은 2015년 이후 데이터로 검증됐지만 표본이 작고, 시장 구조가 바뀌면 틀릴 수 있습니다. 투자 판단의 근거가 아니라 상황 파악 보조 도구입니다.
  </div>
 </details></div>
+</main>
 
 <script>
 const S=v=> (v===null||v===undefined||v==='')?'—':(typeof v==='number'?Number(v).toLocaleString(undefined,{maximumFractionDigits:2}):v);
@@ -206,11 +232,11 @@ function gbar(name,val,state){
 }
 function donut(val,max,color,label,sub){
  const r=34,c=2*Math.PI*r,f=Math.max(0,Math.min(1,val/max));
- return `<svg width="92" height="92" viewBox="0 0 92 92"><circle cx="46" cy="46" r="${r}" fill="none" stroke="#21262d" stroke-width="9"/>
-  <circle class="donut" cx="46" cy="46" r="${r}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"
-   stroke-dasharray="${(f*c).toFixed(1)} ${c.toFixed(1)}" style="transform-origin:46px 46px"/>
-  <text x="46" y="44" text-anchor="middle" fill="#e6edf3" font-size="19" font-weight="700">${val}</text>
-  <text x="46" y="60" text-anchor="middle" fill="#8b949e" font-size="9">${label}</text></svg>`;
+ return `<svg width="92" height="92" viewBox="0 0 92 92"><circle cx="46" cy="46" r="${r}" fill="none" style="stroke:var(--st-surface)" stroke-width="9"/>
+  <circle class="donut" cx="46" cy="46" r="${r}" fill="none" stroke-width="9" stroke-linecap="round"
+   stroke-dasharray="${(f*c).toFixed(1)} ${c.toFixed(1)}" style="stroke:${color};transform-origin:46px 46px"/>
+  <text x="46" y="44" text-anchor="middle" style="fill:var(--st-text)" font-size="19" font-weight="700">${val}</text>
+  <text x="46" y="60" text-anchor="middle" style="fill:var(--st-text-muted)" font-size="9">${label}</text></svg>`;
 }
 
 
@@ -342,31 +368,34 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
    else if(g.state==='hot') hotG.push(item);
    else warnG.push(item);
  }));
- const bnLine=(it,grey)=>`<div style="margin:3px 0;${grey?'color:#8b949e':''}"><span style="color:${grey?'#8b949e':(it.hot?'#f85149':'#d29922')}">●</span> <b>${it.nm}</b> <span style="color:#8b949e">${it.val} · ${it.pn}</span><span style="display:block;margin:1px 0 6px 14px">${it.why}</span></div>`;
+ const bnLine=(it,grey)=>`<div style="margin:3px 0;${grey?'color:var(--st-text-muted)':''}"><span class="${grey?'dim':(it.hot?'st-danger':'st-warn')}">●</span> <b>${it.nm}</b>${(!grey&&it.hot)?' <span class="tag t-hot ndx-add">위험</span>':''} <span class="dim">${it.val} · ${it.pn}</span><span style="display:block;margin:1px 0 6px 14px">${it.why}</span></div>`;
  let vcls='up',vtxt='평온한 하루',vsub='큰 변동 없음. 위험 신호도 켜진 것이 없습니다.';
  const core=warnG.length+hotG.length;
  if(core>0){
    vcls='warn';vtxt=`평시 — 주의 신호 ${core}개`;
-   vsub=`<div style="text-align:left;max-width:680px;margin:0 auto"><div style="color:#8b949e;margin-bottom:2px">검증된 신호 ${core}개가 '주의' 구간에 있습니다. 당장 큰 변동이 왔다는 뜻은 아닙니다.</div>${[...hotG,...warnG].map(it=>bnLine(it,false)).join('')}</div>`;
+   vsub=`<div style="text-align:left;max-width:680px;margin:0 auto"><div class="dim" style="margin-bottom:2px">검증된 신호 ${core}개가 '주의' 구간에 있습니다. 당장 큰 변동이 왔다는 뜻은 아닙니다.</div>${[...hotG,...warnG].map(it=>bnLine(it,false)).join('')}</div>`;
  }
  if(obsG.length>0){
-   vsub=(core>0?vsub:'')+`<div style="text-align:left;max-width:680px;margin:4px auto 0"><div style="color:#8b949e;margin-bottom:2px">참고 신호 ${obsG.length}개 — 통계 검증이 약해 경보로는 쓰지 않고 배경만 보여 주는 신호:</div>${obsG.map(it=>bnLine(it,true)).join('')}</div>`;
+   vsub=(core>0?vsub:'')+`<div style="text-align:left;max-width:680px;margin:4px auto 0"><div class="dim" style="margin-bottom:2px">참고 신호 ${obsG.length}개 — 통계 검증이 약해 경보로는 쓰지 않고 배경만 보여 주는 신호:</div>${obsG.map(it=>bnLine(it,true)).join('')}</div>`;
    if(core===0){vcls='up';vtxt='평온 — 검증된 주의 신호 없음';}
  }
  if(s.vix>=28){vcls='warn';vtxt='공포 국면 (VIX 28 이상)';vsub='과거 이 국면의 급락은 한 달 내 반등한 경우가 84~94%였습니다 (단, 국면 첫날은 예외가 많음).';}
  if(s.vix>=35){vcls='down';vtxt='폭풍 — VIX 35 이상';vsub='과거 이 수준에서는 열흘 안에 반드시 큰 변동이 왔습니다 (11번 중 11번).';}
  if(s.event){vcls='down';vtxt='⚠ 큰 변동 발생';vsub='아래 "상황별 판독"과 한 달 전망을 확인하세요.';}
- document.getElementById('verdict').innerHTML=`<div class="vbig ${vcls}">${vtxt}</div><div class="vsub">${vsub}</div>`;
+ const VST={up:['st-ok','평온'],warn:['st-warn','주의'],down:['st-danger','위험']}[vcls];  // 결론의 상태: 색 + 글자
+ document.getElementById('verdictBig').innerHTML=`<span>${vtxt}</span><span class="ndx-chip"><i class="st-dot ${VST[0]}"></i>${VST[1]}</span>`;
+ document.querySelector('.st-hero').classList.toggle('ndx-danger',vcls==='down');  // 위험인 날은 첫 칸 모습을 바꾼다
+ document.getElementById('verdict').innerHTML=`<div class="vsub">${vsub}</div>`;
 
  const up=s.ret1_pct>=0, sg=v=>(v>0?'+':'')+Number(v).toFixed(2);
- const vixColor=s.vix>=35?'#f85149':s.vix>=28?'#d29922':s.vix>=20?'#d2b022':'#2ea043';
+ const vixColor=s.vix>=35?'var(--st-danger)':s.vix>=28?'var(--st-warn)':s.vix>=20?'var(--st-warn)':'var(--st-ok)';
  document.getElementById('priceCard').innerHTML=
   `<div class="prow" style="align-items:center"><div><div class="price">${Number(s.ndx).toLocaleString()}</div>
-   <div class="dim" style="font-size:.76em">나스닥100 종가</div>
-   <div class="${up?'up':'down'}" style="font-size:1.05em;font-weight:600;margin-top:6px">오늘 ${sg(s.ret1_pct)}%</div>
-   <div class="dim" style="font-size:.78em">최근 3일 ${sg(s.cum3_pct)}% · "큰 변동"(±2%)까지 ${(2-Math.abs(s.ret1_pct)).toFixed(2)}%p 여유</div></div>
+   <div class="dim" style="font-size:var(--st-fs-xs)">나스닥100 종가</div>
+   <div style="font-size:var(--st-fs-md);font-weight:600;margin-top:6px">오늘 <span class="${up?'st-up':'st-down'}">${sg(s.ret1_pct)}%</span></div>
+   <div class="dim" style="font-size:var(--st-fs-xs)">최근 3일 ${sg(s.cum3_pct)}% · "큰 변동"(±2%)까지 ${(2-Math.abs(s.ret1_pct)).toFixed(2)}%p 여유</div></div>
    <div style="text-align:center">${donut(S(s.vix),50,vixColor,'공포지수 VIX')}
-   <div class="dim" style="font-size:.68em;margin-top:-4px">28 공포 · 35 폭풍</div></div></div>`;
+   <div class="dim" style="font-size:.6875rem;margin-top:-4px">28 공포 · 35 폭풍</div></div></div>`;
 
  const leanBoardHtml=(lb)=>{ if(!lb)return '';
    const LM={BOUNCE:['공포 국면 하락 → 반등 우세','검증 등급'],BEAR_LEAN:['저공포 하락 + 채권 불안 → 약세 기울기','후보 등급'],
@@ -375,9 +404,9 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
    const rows=Object.keys(LM).filter(k=>lb[k]).map(k=>{ const b=lb[k], n=LM[k];
      const real=b.real_eps?`실전 ${b.real_eps}국면 · 채점 ${b.real_scored} · 적중 ${b.real_hits}`:'실전 국면 없음';
      const retro=b.retro_eps?` / 소급 ${b.retro_eps}국면 · 채점 ${b.retro_scored} · 적중 ${b.retro_hits}`:'';
-     return `<div class="grow"><div style="flex:1"><div class="gname">${n[0]}</div><div class="gread">${n[1]} · ${n[2]||'사건'} ${b.events}건을 ${b.episodes}국면으로 묶음</div></div><div style="font-size:.85em">${real}${retro}</div></div>`; }).join('');
+     return `<div class="grow"><div style="flex:1"><div class="gname">${n[0]}</div><div class="gread">${n[1]} · ${n[2]||'사건'} ${b.events}건을 ${b.episodes}국면으로 묶음</div></div><div style="font-size:var(--st-fs-xs)">${real}${retro}</div></div>`; }).join('');
    return rows?`<details><summary>기울기 성적표 (국면 단위)</summary><div class="note" style="margin:6px 0">같은 기울기의 사건이 20거래일 안에 이어지면 한 국면으로 묶고, 국면의 첫 사건이 한 달 뒤 맞았는지로 셉니다. 소급은 당시 화면에 없던 기울기를 같은 규칙으로 계산한 것이라 실전 성적과 따로 적습니다. 관찰 등급은 실전 8국면 중 2번 이하로 맞거나 첫 5국면을 모두 빗나가면 화면에서 내립니다. 종합 기울기는 살아 있는 기울기 가운데 가장 높은 등급의 방향을 적어 두는 참고 기록으로, 화면 전망에는 쓰지 않고 방향이 바뀌는 날에만 한 줄씩 쌓습니다.</div>${rows}</details>`:''; };
- const m=s.monthly, mc={BOUNCE:'up',SAFE_LEAN:'up',HOLD_LEAN:'up',BEAR_LEAN:'down',FADE_LEAN:'warn',NO_CALL:'warn',NO_ASSET:'warn',NONE:'dim'}[m.stance]||'dim';
+ const m=s.monthly, mc={BOUNCE:'st-up',SAFE_LEAN:'st-up',HOLD_LEAN:'st-up',BEAR_LEAN:'st-down',FADE_LEAN:'st-warn',NO_CALL:'st-warn',NO_ASSET:'st-warn',NONE:'dim'}[m.stance]||'dim';
  const GK={VER:'검증 등급',CAND:'후보 등급',OBS:'관찰 등급'};
  const leanStateHtml=(ls)=>{ if(!ls)return '';
    const SK={BOUNCE:'공포가 클 때의 급락',BEAR_LEAN:'채권시장이 불안할 때의 하락',SAFE_LEAN:'채권시장이 평온할 때의 하락',FADE_LEAN:'금리 인상기의 급등',HOLD_LEAN:'금리 인하기의 급등'};
@@ -387,7 +416,7 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
    const kinds=(L)=>{ const by={}; L.forEach(x=>{ const k=SK[x.stance]||x.stance; by[k]=(by[k]||0)+1; }); return Object.keys(by).map(k=>`${k} ${by[k]}번`).join(', '); };
    const up=pick('+'), dn=pick('-'), b=ls.base||{};
    const HEAD={'충돌':'방향이 엇갈립니다','-만':'내릴 쪽 신호만 남아 있습니다','+만':'오를 쪽 신호만 남아 있습니다','침묵':'유효한 신호가 없습니다'};
-   const cls={'-만':'down','충돌':'warn'}[ls.state]||'dim';
+   const cls={'-만':'st-down','충돌':'st-warn'}[ls.state]||'dim';
    const concl={'충돌':'평소보다 조금 낮은 정도라, 지금은 어느 쪽이라고 말하기 어렵습니다.',
      '-만':'평소보다 뚜렷이 나빴던 상태입니다. 다만 대부분 2022년 한 해의 기록이라, 확정된 예측이 아니라 조심하라는 신호로 봅니다.',
      '+만':'평소와 비슷합니다. 오를 쪽 신호만 있다고 평소보다 더 잘 오르지는 않았습니다.',
@@ -398,10 +427,10 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
        +(nx.base_all!=null?` 과거 그런 때는 한 달 뒤 오른 경우가 ${ten(nx.base_all)}이었습니다.${nx.state==='-만'?' 다만 대부분 2022년 한 해의 기록이라 조심하라는 신호 정도로 봅니다.':''}`:'')):'';
    const GS={VER:'검증',CAND:'후보',OBS:'관찰'};
    const detail=(ls.in_force||[]).map(x=>`${md(x.date)} ${SK[x.stance]||x.stance} → ${x.expect==='+'?'오를 쪽':'내릴 쪽'} (${GS[x.grade]||x.grade} 등급, ${md(x.until)}까지 유효)`).join('<br>');
-   return `<div class="note" style="margin-top:6px;padding:8px;background:#161b22;border-radius:6px;border-left:3px solid #8b949e"><b>최근 한 달 신호 종합</b> — <span class="${cls}" style="font-weight:700">${HEAD[ls.state]||ls.state_ko}</span>
+   return `<div class="note" style="margin-top:6px;padding:8px;background:var(--st-surface);border-radius:var(--st-r-sm);border-left:3px solid var(--st-text-muted)"><b>최근 한 달 신호 종합</b> — <span class="${cls}" style="font-weight:700">${HEAD[ls.state]||ls.state_ko}</span>
      <div style="margin-top:4px">${(up.length||dn.length)?`지난 한 달 동안 큰 변동이 있을 때마다 "한 달 뒤" 신호가 나왔고, 지금 ${up.length+dn.length}개가 유효합니다.`:'지난 한 달 동안 "한 달 뒤" 신호를 낸 큰 변동이 없었습니다.'}</div>
-     ${up.length?`<div style="margin-top:2px">· <span class="up">오를 쪽 ${up.length}번</span> — ${kinds(up)}</div>`:''}
-     ${dn.length?`<div style="margin-top:2px">· <span class="down">내릴 쪽 ${dn.length}번</span> — ${kinds(dn)}</div>`:''}
+     ${up.length?`<div style="margin-top:2px">· <span class="st-up">오를 쪽 ${up.length}번</span> — ${kinds(up)}</div>`:''}
+     ${dn.length?`<div style="margin-top:2px">· <span class="st-down">내릴 쪽 ${dn.length}번</span> — ${kinds(dn)}</div>`:''}
      <div style="margin-top:4px">과거에 이런 때는 한 달 뒤 오른 경우가 ${ten(b.all)}이었습니다. 평소는 ${ten(b.norm)}입니다. ${concl}</div>
      ${nxTxt?`<div style="margin-top:4px">${nxTxt}</div>`:''}
      <details><summary>자세히 보기</summary><div class="note dim" style="margin-top:4px">${detail?detail+'<br>':''}큰 변동에서 나온 신호는 그날을 포함해 22거래일(약 한 달) 동안 유효한 것으로 봅니다. 같은 상태가 이어진 기간을 한 번으로 세면(첫날 기준) 한 달 뒤 오른 비율은 ${b.run}%입니다(${b.runs}번). 2020년~2026년 6월 기록으로 계산한 참고 수치이며 검증된 규칙이 아닙니다.</div></details></div>`; };
@@ -411,11 +440,11 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
    NONE:'오늘은 큰 변동(하루 ±2% 또는 3일 ±5%)이 없어 한 달 전망을 내지 않습니다. 아래 계기들은 상황 파악용입니다.'}[m.stance]||m.why;
  const mLabel=m.grade?`${m.label} · ${GK[m.grade]||m.grade}`:{BOUNCE:'반등 우세',NO_CALL:'판정 불가 — 근거 규칙 없음',NO_ASSET:'상승 급변 — 전망 규칙 없음',NONE:'큰 변동 없음 — 전망할 것 없음'}[m.stance]||m.label;
  document.getElementById('monthly').innerHTML=
-  `<h2>한 달 전망 — 기울기와 등급</h2><div class="${mc}" style="font-weight:700;font-size:1.05em">${mLabel}</div>
+  `<h2>한 달 전망 — 기울기와 등급</h2><div class="${mc}" style="font-weight:700;font-size:var(--st-fs-md)">${mLabel}</div>
    ${m.record?`<div class="note dim" style="margin-top:2px">이 기울기의 실전 성적(국면 단위, 오늘 사건 제외) — ${m.record}</div>`:''}
    <div class="note" style="margin-top:3px">${mWhy}</div>
    ${leanStateHtml(s.lean_state)}
-   ${m.synth?`<div class="note" style="margin-top:6px;padding:8px;background:#161b22;border-radius:6px;border-left:3px solid #388bfd"><b>종합</b> (검증된 신호를 기계적으로 묶은 것 — 예측 아님): ${plainify(m.synth)}</div>`:''}
+   ${m.synth?`<div class="note" style="margin-top:6px;padding:8px;background:var(--st-surface);border-radius:var(--st-r-sm);border-left:3px solid var(--st-accent)"><b>종합</b> (검증된 신호를 기계적으로 묶은 것 — 예측 아님): ${plainify(m.synth)}</div>`:''}
    <details><summary>연구 원문 (전문가용)</summary><div class="note">${m.why}${m.synth?'<br>'+m.synth:''}</div></details>
    ${leanBoardHtml(s.lean_board)}
    <div class="note dim">※ 등급 읽는 법 — 검증: 과거 전수 검증을 통과한 규칙 / 후보: 미리 등록한 규칙이 실전 첫 시험을 통과 / 관찰: 참고용(틀릴 수 있음). 모든 기울기는 한 달 뒤 실제 결과로 자동 채점되어 아래 성적표에 쌓입니다.</div>`;
@@ -432,16 +461,16 @@ fetch('data/status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
   const pn=PNAME[k]||[p.title,''];
   const lit=p.g.filter(g=>g.state==='hot'||g.state==='warn');
   const wide=window.innerWidth>980; const openAttr=(wide||anyHot||anyWarn||k==='REGIME')?' open':'';
-  return `<div class="card" ${anyHot?'style="border-color:#f85149"':anyWarn?'style="border-color:#d2992288"':''}>
-   <details${openAttr}><summary style="font-size:1em;color:inherit"><b>${pn[0]}</b>${anyHot?' <span class="tag t-hot">위험</span>':''}${lit.length?` <span class="dim" style="font-size:.8em">— 켜진 신호 ${lit.length}개: ${lit.map(g=>tr(g.name)[0]).join(', ')}</span>`:' <span class="dim" style="font-size:.8em">— 이상 없음</span>'}</summary>
+  return `<div class="card" ${anyHot?'style="border-color:var(--st-danger)"':anyWarn?'style="border-color:color-mix(in oklab,var(--st-warn) 55%,transparent)"':''}>
+   <details${openAttr}><summary style="font-size:var(--st-fs-md);color:inherit"><b>${pn[0]}</b>${anyHot?' <span class="tag t-hot">위험</span>':''}${lit.length?` <span class="dim" style="font-size:.8125rem">— 켜진 신호 ${lit.length}개: ${lit.map(g=>tr(g.name)[0]).join(', ')}</span>`:' <span class="dim" style="font-size:.8125rem">— 이상 없음</span>'}</summary>
    <div class="note" style="margin:4px 0 8px">${pn[1]}</div>
-   ${p.g.map(g=>{const t=tr(g.name);return `<div class="grow" style="display:block;border-bottom:1px solid #21262d;padding:9px 0">
+   ${p.g.map(g=>{const t=tr(g.name);return `<div class="grow" style="display:block;border-bottom:1px solid var(--st-line);padding:9px 0">
      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px">
        <div class="gname">${t[0]}</div>
-       <div class="gval">${showVal(g)}<span class="dot d-${g.state}"></span></div></div>
+       <div class="gval">${showVal(g)}<span class="dot d-${g.state}"></span>${g.state==='hot'?'<span class="ndx-st st-danger">위험</span>':g.state==='warn'?'<span class="ndx-st st-warn">주의</span>':''}</div></div>
      <div class="gdetail">${t[1]||''}</div>
      ${gbar(g.name,g.val,g.state)}
-     ${(t=>t?`<div class="gnow ${g.state==='hot'?'down':g.state==='warn'?'warn':''}">${t}</div>`:'')(plain(g,s))}</div>`}).join('')}
+     ${(t=>t?`<div class="gnow ${g.state==='hot'?'st-danger':g.state==='warn'?'st-warn':''}">${t}</div>`:'')(plain(g,s))}</div>`}).join('')}
    <details><summary>연구 원문 (전문가용)</summary><div class="note">${p.title} — ${p.grammar}<br>${p.g.map(g=>g.name+': '+g.read).join(' / ')}</div></details>
    </details>
   </div>`;
@@ -475,20 +504,20 @@ Promise.all([fetch('data/forward_count_ledger.csv?t='+Date.now()).then(r=>r.text
  const sgn=v=>(v>0?'+':'')+v.toFixed(2)+'%';
  const px=v=>v===undefined?'':v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
  const nw=t=>`<span style="white-space:nowrap">${t}</span>`;
- const sub=t=>t?`<br><span class="dim" style="font-size:.86em">${t}</span>`:'';
+ const sub=t=>t?`<br><span class="dim" style="font-size:.6875rem">${t}</span>`:'';
  const leanOf=d=>{ const L=leanBy[d]||['','']; const lp=L[0].split('|'); const dir=lp[2]||''; return {dir, has:dir==='+'||dir==='-', grade:GR[lp[1]]||'', retro:lp.indexOf('소급')>=0, hit:L[1]}; };
  const predCell=(L,base,withRule)=>{ if(!L.has) return '<span class="dim">예측 없음</span>';
    const rule=withRule&&base!==undefined?sub(nw(px(base)+' '+(L.dir==='+'?'위':'아래')+'로')+' '+nw('마치면 적중')):'';
-   return `<span class="${L.dir==='+'?'up':'down'}">${L.dir==='+'?'오를 쪽':'내릴 쪽'}</span>${sub(nw(L.grade)+(L.retro?' '+nw('· 소급'):''))}${rule}`; };
+   return `<span class="${L.dir==='+'?'st-up':'st-down'}" style="white-space:nowrap">${L.dir==='+'?'오를 쪽':'내릴 쪽'}</span>${sub(nw(L.grade)+(L.retro?' '+nw('· 소급'):''))}${rule}`; };
  const dayCell=d=>`${nw(d.slice(2))}${sub(px(ndxClose[d]))}`;
  const all=Object.values(byDate).sort((a,b)=>a[0]<b[0]?1:-1);
  const pend=all.filter(c=>(c[7]||'')==='');
  document.getElementById('ledgerPanel').style.display='block';
  document.getElementById('ledgerT').innerHTML=
-  '<tr><th style="text-align:left">큰 변동일<br><span style="font-size:.86em">그날 종가</span></th><th>그날</th><th>한 달 뒤 예측</th><th style="white-space:nowrap">채점 예정일</th></tr>'
+  '<tr><th style="text-align:left">큰 변동일<br><span style="font-size:.6875rem">그날 종가</span></th><th>그날</th><th>한 달 뒤 예측</th><th style="white-space:nowrap">채점 예정일</th></tr>'
   +(pend.length?pend.map(c=>{
     const e=parseFloat(c[1]); const L=leanOf(c[0]); const t=day22(c[0]);
-    return `<tr><td style="text-align:left">${dayCell(c[0])}</td><td class="${e>=0?'up':'down'}">${sgn(e)}</td><td>${predCell(L,ndxClose[c[0]],true)}</td><td class="dim" style="white-space:nowrap">${t?t.date.slice(2):(c[6]||'').slice(2)}${sub('채점 대기')}</td></tr>`;
+    return `<tr><td style="text-align:left">${dayCell(c[0])}</td><td class="${e>=0?'st-up':'st-down'}" style="white-space:nowrap">${sgn(e)}</td><td>${predCell(L,ndxClose[c[0]],true)}</td><td class="dim" style="white-space:nowrap">${t?t.date.slice(2):(c[6]||'').slice(2)}${sub('채점 대기')}</td></tr>`;
   }).join(''):'<tr><td colspan="4" class="dim" style="text-align:center">채점을 기다리는 건이 없습니다</td></tr>');
  // ── 지난 채점 기록: 채점이 끝난 큰 변동일 전부, 날짜 단위(국면 묶기 없음)
  const past=all.filter(c=>(c[7]||'')!=='');
@@ -499,8 +528,8 @@ Promise.all([fetch('data/forward_count_ledger.csv?t='+Date.now()).then(r=>r.text
     const L=leanOf(c[0]); const scored=L.has&&(L.hit==='Y'||L.hit==='N');
     if(scored){ const g=L.retro?T.retro:T.real; g.n++; if(L.hit==='Y')g.h++; } else T.none++;
     const e=parseFloat(c[1]), f=parseFloat(c[7]); const t=day22(c[0]);
-    const res=scored?(L.hit==='Y'?'<span class="up">적중</span>':'<span class="down">빗나감</span>'):'<span class="dim">—</span>';
-    return `<tr><td style="text-align:left">${dayCell(c[0])}</td><td class="${e>=0?'up':'down'}">${sgn(e)}</td><td>${predCell(L)}</td><td><span class="${f>=0?'up':'down'}">${sgn(f)}</span>${t&&t.real?sub(nw(t.date.slice(5))+' '+nw(px(ndxClose[t.date]))):''}</td><td style="white-space:nowrap">${res}</td></tr>`;
+    const res=scored?(L.hit==='Y'?'<span class="st-ok">적중</span>':'<span class="st-danger">빗나감</span>'):'<span class="dim">—</span>';
+    return `<tr><td style="text-align:left">${dayCell(c[0])}</td><td class="${e>=0?'st-up':'st-down'}" style="white-space:nowrap">${sgn(e)}</td><td>${predCell(L)}</td><td><span class="${f>=0?'st-up':'st-down'}" style="white-space:nowrap">${sgn(f)}</span>${t&&t.real?sub(nw(t.date.slice(5))+' '+nw(px(ndxClose[t.date]))):''}</td><td style="white-space:nowrap">${res}</td></tr>`;
   }).join('');
   const few=n=>n<10?' — 건수가 적어 아직 실력으로 보기 어렵습니다':'';
   const realTxt=T.real.n?`${T.real.n}건 중 ${T.real.h}건 적중${few(T.real.n)}`:'아직 채점된 것이 없습니다';
@@ -508,7 +537,7 @@ Promise.all([fetch('data/forward_count_ledger.csv?t='+Date.now()).then(r=>r.text
   const noneTxt=T.none?`<br>예측이 없던 날 ${T.none}건은 적중률에서 뺐습니다.`:'';
   pastEl.innerHTML=`<details><summary>지난 채점 기록 — 채점이 끝난 ${past.length}건 열어 보기</summary>
    <div class="note" style="margin:6px 0"><b>그날 화면에 실제로 떴던 예측</b>: ${realTxt}${retroTxt}${noneTxt}</div>
-   <div style="overflow-x:auto"><table><tr><th style="text-align:left">큰 변동일<br><span style="font-size:.86em">그날 종가</span></th><th>그날</th><th>그때 예측</th><th>한 달 뒤<br><span style="font-size:.86em">채점일 · 종가</span></th><th>결과</th></tr>${body}</table></div>
+   <div style="overflow-x:auto"><table><tr><th style="text-align:left">큰 변동일<br><span style="font-size:.6875rem">그날 종가</span></th><th>그날</th><th>그때 예측</th><th>한 달 뒤<br><span style="font-size:.6875rem">채점일 · 종가</span></th><th>결과</th></tr>${body}</table></div>
    <div class="note">큰 변동이 있던 날마다 한 건으로 셉니다. '한 달 뒤'는 그날 종가에서 22번째 거래일 종가까지의 등락입니다. '한 달 전망' 칸의 기울기 성적표는 한 달 안에 이어진 같은 방향 예측을 한 번(국면)으로 묶어 세므로 숫자가 더 작습니다. 날짜가 가까운 적중은 서로 독립이 아니라, 건수만큼의 근거가 쌓인 것은 아닙니다.</div>
   </details>`;
  }
@@ -533,7 +562,7 @@ Promise.all([fetch('data/forward_count_ledger.csv?t='+Date.now()).then(r=>r.text
   document.getElementById('pBoardT').innerHTML=pk.map(k=>{
    const a=agg[k]||{n:0,done:0,pass:0}; const m=PMETA[k];
    const st=a.n===0?'<span class="dim">아직 해당 사례 없음</span>':`발생 ${a.n}번 · 채점 끝 ${a.done} · 맞힘 ${a.pass}`;
-   return `<div class="grow"><div style="flex:1"><div class="gname">${m[0]}</div><div class="gread">${m[1]}</div></div><div style="font-size:.85em">${st}</div></div>`;
+   return `<div class="grow"><div style="flex:1"><div class="gname">${m[0]}</div><div class="gread">${m[1]}</div></div><div style="font-size:var(--st-fs-xs)">${st}</div></div>`;
   }).join('');
  }
 }).catch(()=>{});
@@ -546,7 +575,7 @@ fetch('data/daily_scorecard.csv?t='+Date.now()).then(r=>r.text()).then(t=>{
   '<tr><th>날짜</th><th>하루 등락</th><th>3일 누적</th><th>공포지수</th><th>큰 변동?</th></tr>'
   +data.slice(-12).reverse().map(o=>{
     const r=Number(o.ret1);
-    return `<tr><td>${o.date.slice(5)}</td><td class="${r>=0?'up':'down'}">${r>0?'+':''}${o.ret1}%</td>`
+    return `<tr><td>${o.date.slice(5)}</td><td class="${r>=0?'st-up':'st-down'}">${r>0?'+':''}${o.ret1}%</td>`
      +`<td class="dim">${o.cum3}%</td><td class="dim">${o.vix||'—'}</td>`
      +`<td>${o.event==='1'?'<span class="tag t-hot">발생</span>':''}</td></tr>`;
   }).join('');

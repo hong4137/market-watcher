@@ -48,3 +48,7 @@
 
 ## 자산 계보
 문턱·산식은 연구 폴더의 확정 자산을 그대로 이식: findings_ledger #001(VER)·#049·#066·#070·#072·#082·#083·#085, category_calculus_handbook. 이 리포에서 문턱을 수정하지 않는다(수정은 연구 폴더의 상정→승인 절차로만).
+
+## 디자인 (st-v1.1)
+
+화면은 SharkTalk 디자인 꾸러미 **st-v1.1** 을 쓴다. `docs/st-v1.css`와 아이콘 다섯 개(`favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`)는 꾸러미에서 복사한 그대로이고 여기서 고치지 않는다. `docs/site.webmanifest`는 서비스 이름과 아이콘 경로만 고쳤다. 화면 고유 스타일은 `docs/index.html`의 `<style>`에 있으며 색은 `--st-*` 쓰임 이름만 쓴다. 오름은 빨강 ▲, 내림은 파랑 ▼이고, 평온·주의·위험은 색과 글자를 함께 쓴다.
