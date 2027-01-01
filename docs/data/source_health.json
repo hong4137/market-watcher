@@ -1,14 +1,5 @@
 {
  "date": "2026-12-31",
- "stale": [
-  "EPU"
- ],
- "detail": [
-  {
-   "name": "EPU",
-   "last": "",
-   "lag": 999,
-   "allow": 2
-  }
- ]
+ "stale": [],
+ "detail": []
 }
